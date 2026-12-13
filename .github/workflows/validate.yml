@@ -15,4 +15,4 @@ jobs:
       - run: npm install --ignore-scripts
       - run: node --check src/index.js
       - run: node --check src/register-commands.js
-      - run: node --check src/setup-wizard.js
+      - run: node --check src/setup-wizard.js\n      - run: node --check src/community-features.js
