@@ -373,7 +373,7 @@ client.on("interactionCreate", async interaction => {
         await interaction.reply({ content: "管理者アカウントはこの通報機能の対象外です。", flags: MessageFlags.Ephemeral });
         return;
       }
-      const reportText = "通報理由：" + reason + (evidence ? "\\n証拠・補足：" + evidence : "");
+      const reportText = "通報理由：" + reason + (evidence ? "\n証拠・補足：" + evidence : "");
       let aiSummary = "AI分析は未実施";
       if (settings.ai_moderation_enabled && process.env.OPENAI_API_KEY) {
         const analysis = await moderateText(reportText);
