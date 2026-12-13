@@ -25,7 +25,7 @@ function slug(value) {
     .replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 45) || "user";
 }
 
-export function createCommunityFeatures({ db, audit }) {
+export function createCommunityFeatures({ db, audit, saveResource }) {
   async function ensureTicketCategory(guild, settings) {
     if (settings.ticket_category_id) {
       const cached = guild.channels.cache.get(settings.ticket_category_id);
@@ -281,6 +281,7 @@ export function createCommunityFeatures({ db, audit }) {
     }
     const bot = await interaction.guild.members.fetchMe();
     const created = [];
+    const createdIds = [];
     for (const role of plan.missing) {
       if (interaction.guild.roles.cache.some(r => r.name === role.name)) continue;
       if (!bot.permissions.has(PermissionFlagsBits.ManageRoles)) throw new Error("Botにロール管理権限がありません");
@@ -289,6 +290,19 @@ export function createCommunityFeatures({ db, audit }) {
         reason: "Administrator approved AevServerManager role recommendation"
       });
       created.push(createdRole.name);
+      createdIds.push({ name: createdRole.name, id: createdRole.id });
+      await saveResource(interaction.guildId, "role", `recommended:${role.key}`, createdRole.id);
+    }
+    if (createdIds.length) {
+      const { data: settings } = await db.from("aev_discord_guild_settings")
+        .select("staff_role_ids").eq("guild_id", interaction.guildId).maybeSingle();
+      const staffIds = [...(settings?.staff_role_ids ?? [])];
+      const memberId = createdIds.find(r => r.name === "メンバー")?.id;
+      for (const role of createdIds) if (["管理スタッフ", "モデレーター"].includes(role.name)) staffIds.push(role.id);
+      await db.from("aev_discord_guild_settings").update({
+        staff_role_ids: [...new Set(staffIds)],
+        ...(memberId ? { member_role_id: memberId } : {})
+      }).eq("guild_id", interaction.guildId);
     }
     rolePlans.delete(key);
     await audit(interaction.guildId, interaction.user.id, "role_recommendations_applied", null, { created });
