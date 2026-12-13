@@ -16,6 +16,10 @@ const commands = [
   new SlashCommandBuilder().setName("ai-monitor").setDescription("AIテキスト監視の有効・無効を切り替えます")
     .addBooleanOption(o => o.setName("enabled").setDescription("trueで有効、falseで無効").setRequired(true)),
   new SlashCommandBuilder().setName("review").setDescription("AIが検知した確認待ち項目を1件表示します"),
+  new SlashCommandBuilder().setName("report").setDescription("迷惑行為などを管理スタッフへ通報します")
+    .addUserOption(o => o.setName("member").setDescription("通報対象のメンバー").setRequired(true))
+    .addStringOption(o => o.setName("reason").setDescription("通報理由").setRequired(true).setMaxLength(500))
+    .addStringOption(o => o.setName("evidence").setDescription("証拠メッセージや補足（任意）").setRequired(false).setMaxLength(1000)),
   new SlashCommandBuilder().setName("ban-request").setDescription("BAN審査を申請します（承認が必要）")
     .addUserOption(o => o.setName("member").setDescription("対象メンバー").setRequired(true))
     .addStringOption(o => o.setName("reason").setDescription("申請理由").setRequired(true).setMaxLength(500)),
