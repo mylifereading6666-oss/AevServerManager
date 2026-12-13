@@ -207,7 +207,7 @@ export function createSetupWizard({ db, audit, saveResource }) {
           const parent = await ensureCategory(guild, CHANNELS.community.category);
           for (const name of state.extraChannels) created.push(await ensureChannel(guild, name, ChannelType.GuildText, parent, []));
         }
-        const memberRole = roles.member;
+        const memberRole = roles.member ?? await ensureRole(guild, ROLE_DEFS.member);\n        const pendingRole = guild.roles.cache.find(r => r.name === "仮参加") ?? await guild.roles.create({ name: "仮参加", color: 0x95a5a6, permissions: [], reason: "AevServerManager onboarding gate" });
         if (memberRole && state.memberAccess === "restricted") {
           for (const channelKey of ["community", "voice"]) {
             if (!state.channels.includes(channelKey)) continue;
@@ -215,7 +215,7 @@ export function createSetupWizard({ db, audit, saveResource }) {
             if (parent) await parent.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: false });
           }
         }
-        const review = created.find(c => c.name.startsWith("AI確認待ち")) ?? null;
+        const review = created.find(c => c.name.startsWith("AI確認待ち")) ?? null;\n        const rulesChannel = created.find(c => c.name === "ルール") ?? null;\n        const ticketPanel = created.find(c => c.name === "お問い合わせ") ?? null;
         const log = created.find(c => c.name.startsWith("管理ログ")) ?? null;
         const settings = {
           guild_id: guild.id, guild_name: guild.name, configured_by: interaction.user.id,
@@ -228,7 +228,7 @@ export function createSetupWizard({ db, audit, saveResource }) {
         if (error) throw error;
         for (const [roleKey, role] of Object.entries(roles)) await saveResource(guild.id, "role", roleKey, role.id);
         for (const channel of created) await saveResource(guild.id, "channel", channel.name, channel.id);
-        await audit(guild.id, interaction.user.id, "setup_completed_custom", null, {
+        await communityFeatures.setupOnboarding(guild, settings);\n        await communityFeatures.publishTicketPanel(guild, settings);\n        await audit(guild.id, interaction.user.id, "setup_completed_custom", null, {
           template: state.template, channels: state.channels, roles: state.roles, extraChannels: state.extraChannels,
           ai_moderation_enabled: settings.ai_moderation_enabled
         });
