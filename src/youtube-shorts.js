@@ -51,6 +51,7 @@ export function createYoutubeShorts({ db, client, audit }) {
         if (!/(^|\s)#shorts\b/i.test(marker)) continue;
         const videoUrl = `https://www.youtube.com/shorts/${videoId}`;
         for (const guildRow of guilds ?? []) {
+          if (guildRow.shorts_enabled_at && snippet.publishedAt && new Date(snippet.publishedAt) <= new Date(guildRow.shorts_enabled_at)) continue;
           if (guildRow.youtube_channel_id && guildRow.youtube_channel_id !== channelId) continue;
           const { data: exists, error: existsError } = await db.from("aev_discord_youtube_posts")
             .select("id").eq("guild_id", guildRow.guild_id).eq("video_id", videoId).maybeSingle();
