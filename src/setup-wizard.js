@@ -227,12 +227,10 @@ export function createSetupWizard({ db, audit, saveResource }) {
           { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
           { id: botMember.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks] }
         ]);
-        await shortsChannel.permissionOverwrites.edit(guild.roles.everyone, {
-          ViewChannel: true, ReadMessageHistory: true, SendMessages: false
-        });
-        await shortsChannel.permissionOverwrites.edit(botMember, {
-          ViewChannel: true, SendMessages: true, ReadMessageHistory: true, EmbedLinks: true
-        });
+        await shortsChannel.permissionOverwrites.set([
+          { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
+          { id: botMember.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks] }
+        ]);
         created.push(shortsChannel);
         const review = created.find(c => c.name.startsWith("AI確認待ち")) ?? null;
         const rulesChannel = created.find(c => c.name === "ルール") ?? null;
