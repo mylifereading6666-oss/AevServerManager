@@ -244,7 +244,9 @@ export function createSetupWizard({ db, audit, saveResource }) {
             ...adminChannelAccess, botChannelAccess
           ],
           community: [
-            { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
+            state.memberAccess === "restricted"
+              ? { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] }
+              : { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
             { id: memberRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
             { id: staffRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
             ...adminChannelAccess, botChannelAccess
@@ -257,7 +259,9 @@ export function createSetupWizard({ db, audit, saveResource }) {
           ],
           staff: staffOverwrites,
           voice: [
-            { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
+            state.memberAccess === "restricted"
+              ? { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] }
+              : { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
             { id: memberRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
             { id: staffRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
             ...adminChannelAccess, botChannelAccess
@@ -285,8 +289,14 @@ export function createSetupWizard({ db, audit, saveResource }) {
           }
         }
         if (state.extraChannels.length) {
-          const parent = await ensureCategory(guild, CHANNELS.community.category, [], botMember);
-          for (const name of state.extraChannels) created.push(await ensureChannel(guild, name, ChannelType.GuildText, parent, []));
+          const extraOverwrites = permissionProfiles.community;
+          const parent = await ensureCategory(guild, CHANNELS.community.category, extraOverwrites, botMember);
+          await parent.permissionOverwrites.set(extraOverwrites);
+          for (const name of state.extraChannels) {
+            const channel = await ensureChannel(guild, name, ChannelType.GuildText, parent, extraOverwrites);
+            await channel.permissionOverwrites.set(extraOverwrites);
+            created.push(channel);
+          }
         }
         const pendingRole = guild.roles.cache.find(r => r.name === "仮参加") ?? await guild.roles.create({ name: "仮参加", color: 0x95a5a6, permissions: [], reason: "AevServerManager onboarding gate" });
         if (memberRole && state.memberAccess === "restricted") {
