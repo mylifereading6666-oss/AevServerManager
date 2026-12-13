@@ -192,6 +192,18 @@ export function createSetupWizard({ db, audit, saveResource }) {
             roles[`game:${name}`] = role;
           }
         }
+
+        // Resolve the standard roles and administrator roles before creating channels.
+        const memberRole = roles.member ?? await ensureRole(guild, ROLE_DEFS.member);
+        roles.member = memberRole;
+        const staffRole = roles.staff ?? roles.moderator ?? await ensureRole(guild, ROLE_DEFS.staff);
+        roles.staff = staffRole;
+        const { data: priorSettings } = await db.from("aev_discord_guild_settings")
+          .select("admin_role_ids,staff_role_ids").eq("guild_id", guild.id).maybeSingle();
+        const adminRoleIds = new Set(priorSettings?.admin_role_ids ?? []);
+        const adminRoles = guild.roles.cache.filter(role =>
+          role.permissions.has(PermissionFlagsBits.Administrator) || adminRoleIds.has(role.id));
+
         let assistantRole = guild.roles.cache.find(r => r.name === "管理補佐");
         if (!assistantRole) {
           assistantRole = await guild.roles.create({
@@ -202,24 +214,73 @@ export function createSetupWizard({ db, audit, saveResource }) {
         if (assistantRole.permissions.bitfield !== 0n) {
           throw new Error("既存の「管理補佐」ロールに権限が設定されています。権限を0にしてから再実行してください。");
         }
-        const staffRole = roles.staff ?? roles.moderator;
+        const botChannelAccess = {
+          id: botMember.id,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks,
+            PermissionFlagsBits.ManageChannels]
+        };
+        const staffChannelAccess = {
+          id: staffRole.id,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.Connect]
+        };
+        const adminChannelAccess = [...adminRoles].map(role => ({
+          id: role.id,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.Connect]
+        }));
         const staffOverwrites = [
           { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-          ...(staffRole ? [{ id: staffRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }] : []),
-          { id: botMember.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.ManageChannels] }
+          staffChannelAccess,
+          ...adminChannelAccess,
+          botChannelAccess
         ];
+        const permissionProfiles = {
+          info: [
+            { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
+            { id: memberRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory] },
+            { id: staffRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
+            ...adminChannelAccess, botChannelAccess
+          ],
+          community: [
+            { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
+            { id: memberRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
+            { id: staffRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
+            ...adminChannelAccess, botChannelAccess
+          ],
+          support: [
+            { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
+            { id: memberRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
+            { id: staffRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.SendMessages] },
+            ...adminChannelAccess, botChannelAccess
+          ],
+          staff: staffOverwrites,
+          voice: [
+            { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
+            { id: memberRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
+            { id: staffRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect] },
+            ...adminChannelAccess, botChannelAccess
+          ]
+        };
         const created = [];
         for (const channelKey of state.channels) {
           const definition = CHANNELS[channelKey];
           if (!definition) continue;
-          const parent = await ensureCategory(guild, definition.category, channelKey === "staff" ? staffOverwrites : [], botMember);
+          const overwrites = permissionProfiles[channelKey] ?? [];
+          const parent = await ensureCategory(guild, definition.category, overwrites, botMember);
+          // Rebuild permissions on reused categories as well as newly created ones.
+          await parent.permissionOverwrites.set(overwrites);
           for (const name of definition.text ?? []) {
-            const privateChannel = channelKey === "staff" || name === "通報";
-            const channel = await ensureChannel(guild, name, ChannelType.GuildText, parent, privateChannel ? staffOverwrites : []);
+            const channelOverwrites = channelKey === "staff" || name === "通報"
+              ? staffOverwrites : overwrites;
+            const channel = await ensureChannel(guild, name, ChannelType.GuildText, parent, channelOverwrites);
+            await channel.permissionOverwrites.set(channelOverwrites);
             created.push(channel);
           }
           for (const name of definition.voice ?? []) {
-            const channel = await ensureChannel(guild, name, ChannelType.GuildVoice, parent, channelKey === "staff" ? staffOverwrites : []);
+            const channel = await ensureChannel(guild, name, ChannelType.GuildVoice, parent, overwrites);
+            await channel.permissionOverwrites.set(overwrites);
             created.push(channel);
           }
         }
@@ -227,7 +288,6 @@ export function createSetupWizard({ db, audit, saveResource }) {
           const parent = await ensureCategory(guild, CHANNELS.community.category, [], botMember);
           for (const name of state.extraChannels) created.push(await ensureChannel(guild, name, ChannelType.GuildText, parent, []));
         }
-        const memberRole = roles.member ?? await ensureRole(guild, ROLE_DEFS.member);
         const pendingRole = guild.roles.cache.find(r => r.name === "仮参加") ?? await guild.roles.create({ name: "仮参加", color: 0x95a5a6, permissions: [], reason: "AevServerManager onboarding gate" });
         if (memberRole && state.memberAccess === "restricted") {
           for (const channelKey of ["community", "voice"]) {
@@ -242,11 +302,6 @@ export function createSetupWizard({ db, audit, saveResource }) {
           }
         }
         const guideCategory = await ensureCategory(guild, "📚 コマンド一覧", [], botMember);
-        const { data: priorSettings } = await db.from("aev_discord_guild_settings")
-          .select("admin_role_ids,staff_role_ids").eq("guild_id", guild.id).maybeSingle();
-        const adminRoleIds = new Set(priorSettings?.admin_role_ids ?? []);
-        const adminRoles = guild.roles.cache.filter(role =>
-          role.permissions.has(PermissionFlagsBits.Administrator) || adminRoleIds.has(role.id));
         await guideCategory.permissionOverwrites.set([
           { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
           { id: assistantRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
