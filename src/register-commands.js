@@ -1,0 +1,27 @@
+import "dotenv/config";
+import { REST, Routes, SlashCommandBuilder } from "discord.js";
+
+for (const key of ["DISCORD_TOKEN", "DISCORD_CLIENT_ID"]) {
+  if (!process.env[key]) throw new Error(`Missing environment variable: ${key}`);
+}
+
+const commands = [
+  new SlashCommandBuilder().setName("ping").setDescription("Botの応答を確認します"),
+  new SlashCommandBuilder().setName("setup").setDescription("管理用ロールとチャンネルを作成します"),
+  new SlashCommandBuilder().setName("warn").setDescription("確認済みの違反を記録します")
+    .addUserOption(o => o.setName("member").setDescription("対象メンバー").setRequired(true))
+    .addStringOption(o => o.setName("reason").setDescription("違反理由").setRequired(true).setMaxLength(500))
+    .addStringOption(o => o.setName("type").setDescription("違反の種類").setRequired(true)
+      .addChoices(
+        { name: "迷惑行為", value: "harassment" },
+        { name: "スパム", value: "spam" },
+        { name: "不適切な発言", value: "inappropriate_language" },
+        { name: "その他", value: "other" }
+      )),
+  new SlashCommandBuilder().setName("warnings").setDescription("警告履歴を確認します")
+    .addUserOption(o => o.setName("member").setDescription("対象メンバー").setRequired(true))
+].map(c => c.toJSON());
+
+const rest = new REST({ version: "10" }).setToken(process.env.DISCORD_TOKEN);
+await rest.put(Routes.applicationCommands(process.env.DISCORD_CLIENT_ID), { body: commands });
+console.log("Global slash commands registered.");
