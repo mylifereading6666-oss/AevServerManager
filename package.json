@@ -1,0 +1,19 @@
+{
+  "name": "aev-server-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aev0rnJP Discord server management bot",
+  "type": "module",
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "register": "node src/register-commands.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.89.0",
+    "discord.js": "^14.25.1",
+    "dotenv": "^16.4.7"
+  }
+}
