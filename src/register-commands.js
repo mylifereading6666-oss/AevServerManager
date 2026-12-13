@@ -16,6 +16,9 @@ const commands = [
   new SlashCommandBuilder().setName("ai-monitor").setDescription("AIテキスト監視の有効・無効を切り替えます")
     .addBooleanOption(o => o.setName("enabled").setDescription("trueで有効、falseで無効").setRequired(true)),
   new SlashCommandBuilder().setName("review").setDescription("AIが検知した確認待ち項目を1件表示します"),
+  new SlashCommandBuilder().setName("ban-request").setDescription("BAN審査を申請します（承認が必要）")
+    .addUserOption(o => o.setName("member").setDescription("対象メンバー").setRequired(true))
+    .addStringOption(o => o.setName("reason").setDescription("申請理由").setRequired(true).setMaxLength(500)),
   new SlashCommandBuilder().setName("warn").setDescription("確認済みの違反を記録します")
     .addUserOption(o => o.setName("member").setDescription("対象メンバー").setRequired(true))
     .addStringOption(o => o.setName("reason").setDescription("違反理由").setRequired(true).setMaxLength(500))
