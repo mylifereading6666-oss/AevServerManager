@@ -107,6 +107,12 @@ export function createGovernance({ db, audit, client }) {
       guild_id: guild.id, user_id: targetId, username: username ?? "",
       reason, source, strike_count: strikeCount, created_by: createdBy
     }).select("*").single();
+    if (error?.code === "23505") {
+      const { data: alreadyPending, error: lookupError } = await db.from("aev_discord_ban_requests")
+        .select("id").eq("guild_id", guild.id).eq("user_id", targetId).eq("status", "pending").maybeSingle();
+      if (lookupError) throw lookupError;
+      if (alreadyPending) return alreadyPending.id;
+    }
     if (error) throw error;
     const { data: settings } = await db.from("aev_discord_guild_settings")
       .select("review_channel_id,log_channel_id").eq("guild_id", guild.id).maybeSingle();
