@@ -298,6 +298,15 @@ export function createSetupWizard({ db, audit, saveResource }) {
           const channel = await ensureChannel(guild, definition.name, ChannelType.GuildText, guideCategory, definition.overwrites);
           await channel.permissionOverwrites.set(definition.overwrites);
           guideChannels.push(channel);
+          const previousGuidePosts = await channel.messages.fetch({ limit: 20 }).catch(() => null);
+          if (previousGuidePosts) {
+            for (const message of previousGuidePosts.values()) {
+              if (message.author.id === botMember.id &&
+                  message.embeds.some(embed => embed.title === definition.name)) {
+                await message.delete().catch(() => {});
+              }
+            }
+          }
           await channel.send({
             embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle(definition.name)
               .setDescription(definition.description)
