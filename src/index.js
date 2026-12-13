@@ -236,6 +236,7 @@ client.on("messageCreate", async message => {
 
 client.on("interactionCreate", async interaction => {
   try {
+    if (await communityFeatures.handle(interaction)) return;
     if (interaction.isModalSubmit() && interaction.customId.startsWith("aevsetup-modal:")) {
       await setupWizard.handleModal(interaction);
       return;
@@ -258,7 +259,10 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (!interaction.isChatInputCommand() || !interaction.guild) return;
-    if (interaction.commandName === "role-review") {\n      await communityFeatures.showRoleReview(interaction);\n      return;\n    }\n    if (interaction.commandName === "ping") {
+    if (interaction.commandName === "role-review") {
+      await communityFeatures.showRoleReview(interaction);
+      return;
+    }\n    if (interaction.commandName === "ping") {
       await interaction.reply({ content: `Pong! WebSocket ${client.ws.ping}ms`, flags: MessageFlags.Ephemeral });
       return;
     }
