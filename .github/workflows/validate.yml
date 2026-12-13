@@ -19,3 +19,5 @@ jobs:
       - run: node --check src/register-commands.js
       - run: node --check src/setup-wizard.js
       - run: node --check src/community-features.js
+      - run: node --check src/governance.js
+      - run: node --check src/youtube-shorts.js
