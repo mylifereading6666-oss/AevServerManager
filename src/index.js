@@ -262,7 +262,8 @@ client.on("interactionCreate", async interaction => {
     if (interaction.commandName === "role-review") {
       await communityFeatures.showRoleReview(interaction);
       return;
-    }\n    if (interaction.commandName === "ping") {
+    }
+    if (interaction.commandName === "ping") {
       await interaction.reply({ content: `Pong! WebSocket ${client.ws.ping}ms`, flags: MessageFlags.Ephemeral });
       return;
     }
