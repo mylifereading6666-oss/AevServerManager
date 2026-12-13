@@ -36,14 +36,19 @@ async function saveResource(guildId, resourceType, resourceKey, discordId) {
   }, { onConflict: "guild_id,resource_type,resource_key" });
   if (error) throw error;
 }
+function memberHasAnyRole(member, roleIds = []) {
+  const roles = member?.roles;
+  if (Array.isArray(roles)) return roles.some(id => roleIds.includes(id));
+  return roles?.cache?.some(role => roleIds.includes(role.id)) ?? false;
+}
 function hasAdminAccess(interaction, settings) {
   if (interaction.guild?.ownerId === interaction.user.id ||
       interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return true;
-  return interaction.member?.roles?.cache?.some(r => (settings?.admin_role_ids ?? []).includes(r.id)) ?? false;
+  return memberHasAnyRole(interaction.member, settings?.admin_role_ids ?? []);
 }
 function hasStaffAccess(interaction, settings) {
   return hasAdminAccess(interaction, settings) ||
-    (interaction.member?.roles?.cache?.some(r => (settings?.staff_role_ids ?? []).includes(r.id)) ?? false);
+    memberHasAnyRole(interaction.member, settings?.staff_role_ids ?? []);
 }
 async function ensureRole(guild, name) {
   return guild.roles.cache.find(r => r.name === name) ??
@@ -54,8 +59,24 @@ async function ensureCategory(guild, name) {
     await guild.channels.create({ name, type: ChannelType.GuildCategory });
 }
 async function ensureText(guild, name, parent, overwrites) {
-  return guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === name) ??
-    await guild.channels.create({ name, type: ChannelType.GuildText, parent: parent.id, permissionOverwrites: overwrites });
+  const everyoneId = guild.roles.everyone.id;
+  const isPrivate = channel =>
+    channel.type === ChannelType.GuildText &&
+    channel.parentId === parent.id &&
+    channel.permissionOverwrites.cache.get(everyoneId)?.deny.has(PermissionFlagsBits.ViewChannel);
+  const safeExisting = guild.channels.cache.find(c => c.name === name && isPrivate(c));
+  if (safeExisting) return safeExisting;
+
+  // 同名の公開チャンネルを流用しない。既存チャンネルは変更せず、別名で安全な管理用チャンネルを作成。
+  let candidate = name;
+  let suffix = 1;
+  while (guild.channels.cache.some(c => c.name === candidate)) {
+    candidate = `${name}-管理${suffix++}`;
+  }
+  return guild.channels.create({
+    name: candidate, type: ChannelType.GuildText, parent: parent.id,
+    permissionOverwrites: overwrites, reason: "AevServerManager private moderation channel"
+  });
 }
 
 async function moderateText(text) {
@@ -320,7 +341,7 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (interaction.commandName === "warn") {
-      const staff = interaction.member.roles.cache.some(r => settings.staff_role_ids.includes(r.id));
+      const staff = memberHasAnyRole(interaction.member, settings.staff_role_ids);
       if (!hasAdminAccess(interaction, settings) && !staff) {
         await interaction.reply({ content: "管理スタッフのみ実行できます。", flags: MessageFlags.Ephemeral });
         return;
