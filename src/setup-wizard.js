@@ -213,7 +213,12 @@ export function createSetupWizard({ db, audit, saveResource }) {
           for (const channelKey of ["community", "voice"]) {
             if (!state.channels.includes(channelKey)) continue;
             const parent = guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && c.name === CHANNELS[channelKey].category);
-            if (parent) await parent.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: false });
+            if (parent) {
+              await parent.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: false });
+              await parent.permissionOverwrites.edit(memberRole, {
+                ViewChannel: true, SendMessages: true, ReadMessageHistory: true
+              });
+            }
           }
         }
         const review = created.find(c => c.name.startsWith("AI確認待ち")) ?? null;
