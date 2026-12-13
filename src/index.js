@@ -281,6 +281,16 @@ client.on("interactionCreate", async interaction => {
 
     const settings = await getSettings(interaction.guildId);
 
+    if (interaction.commandName === "rebuild") {
+      if (!hasAdminAccess(interaction, null)) {
+        await interaction.reply({ content: "サーバー管理者のみ実行できます。", flags: MessageFlags.Ephemeral });
+        return;
+      }
+      // Rebuild is a guided, non-destructive rerun: existing resources are reused where safe.
+      await setupWizard.start(interaction);
+      return;
+    }
+
     if (interaction.commandName === "setup") {
       if (!hasAdminAccess(interaction, null)) {
         await interaction.reply({ content: "サーバー管理者のみ実行できます。", flags: MessageFlags.Ephemeral });
