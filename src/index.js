@@ -227,6 +227,12 @@ client.on("messageCreate", async message => {
       ? message.guild.channels.cache.get(settings.review_channel_id)
       : null;
     if (reviewChannel) await postReviewCard(reviewChannel, data);
+    await governance.createBanRequest(
+      message.guild, message.author.id, message.author.tag,
+      "AIが疑わしいメッセージを検知しました。管理補佐と管理者が証拠を確認してください。",
+      "ai_message", 0, null,
+      { message_content: message.content, channel_id: message.channel.id, message_id: message.id }
+    );
   } catch (error) {
     console.error("AI moderation failed:", error);
   }
@@ -348,6 +354,41 @@ client.on("interactionCreate", async interaction => {
       );
       await interaction.reply({
         content: `BAN審査を作成しました（${requestId}）。管理補佐の審査後、管理者の最終承認が必要です。`,
+        flags: MessageFlags.Ephemeral
+      });
+      return;
+    }
+
+    if (interaction.commandName === "report") {
+      const user = interaction.options.getUser("member", true);
+      const reason = interaction.options.getString("reason", true);
+      const evidence = interaction.options.getString("evidence") ?? "";
+      if (user.id === interaction.user.id || user.bot || user.id === interaction.guild.ownerId) {
+        await interaction.reply({ content: "自分自身・Bot・サーバー所有者は通報対象にできません。", flags: MessageFlags.Ephemeral });
+        return;
+      }
+      const target = await interaction.guild.members.fetch(user.id).catch(() => null);
+      if (target?.permissions.has(PermissionFlagsBits.Administrator) ||
+          target?.roles.cache.some(r => (settings.admin_role_ids ?? []).includes(r.id))) {
+        await interaction.reply({ content: "管理者アカウントはこの通報機能の対象外です。", flags: MessageFlags.Ephemeral });
+        return;
+      }
+      const reportText = "通報理由：" + reason + (evidence ? "\\n証拠・補足：" + evidence : "");
+      let aiSummary = "AI分析は未実施";
+      if (settings.ai_moderation_enabled && process.env.OPENAI_API_KEY) {
+        const analysis = await moderateText(reportText);
+        aiSummary = analysis.flagged
+          ? "AIが要確認と判定（カテゴリ：" + Object.keys(analysis.categories ?? {}).filter(k => analysis.categories[k]).join(", ") + "）"
+          : "AIによる要確認フラグなし（人による確認は継続）";
+      }
+      const requestId = await governance.createBanRequest(
+        interaction.guild, user.id, user.tag,
+        reason + " / " + aiSummary,
+        "user_report", 0, interaction.user.id,
+        { message_content: evidence || reportText }
+      );
+      await interaction.reply({
+        content: "通報を受け付けました。AIの分析結果と証拠を管理補佐・管理者の審査画面へ送りました。管理者の最終承認がない限りBANされません。受付ID：" + requestId,
         flags: MessageFlags.Ephemeral
       });
       return;
