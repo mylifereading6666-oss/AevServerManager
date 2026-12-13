@@ -237,6 +237,12 @@ export function createSetupWizard({ db, audit, saveResource }) {
         const adminRoleIds = new Set(priorSettings?.admin_role_ids ?? []);
         const adminRoles = guild.roles.cache.filter(role =>
           role.permissions.has(PermissionFlagsBits.Administrator) || adminRoleIds.has(role.id));
+        await guideCategory.permissionOverwrites.set([
+          { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
+          { id: assistantRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
+          ...adminRoles.map(role => ({ id: role.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] })),
+          { id: botMember.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] }
+        ]);
         const botGuideOverwrite = {
           id: botMember.id,
           allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
