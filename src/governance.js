@@ -105,16 +105,25 @@ export function createGovernance({ db, audit, client }) {
     await interaction.reply({ content: `<@${target.id}> を管理補佐から解雇しました。審査・スタッフ権限は失効しました。`, flags: MessageFlags.Ephemeral });
   }
 
-  async function createBanRequest(guild, targetId, username, reason, source, strikeCount = 0, createdBy = null) {
+  async function createBanRequest(guild, targetId, username, reason, source, strikeCount = 0, createdBy = null, evidence = {}) {
     if (targetId === guild.ownerId || targetId === client.user.id) throw new Error("サーバー所有者またはBotはBAN対象にできません。");
     const target = await guild.members.fetch(targetId).catch(() => null);
     if (target?.permissions.has(PermissionFlagsBits.Administrator)) throw new Error("管理者権限を持つユーザーはBAN審査対象外です。");
     const { data: pending } = await db.from("aev_discord_ban_requests")
       .select("id").eq("guild_id", guild.id).eq("user_id", targetId).eq("status", "pending").limit(1).maybeSingle();
     if (pending) return pending.id;
+    const { data: assistants, error: assistantsError } = await db.from("aev_discord_assistants")
+      .select("user_id").eq("guild_id", guild.id).eq("status", "active");
+    if (assistantsError) throw assistantsError;
+    const eligibleIds = [...new Set((assistants ?? []).map(x => x.user_id))];
     const { data, error } = await db.from("aev_discord_ban_requests").insert({
       guild_id: guild.id, user_id: targetId, username: username ?? "",
-      reason, source, strike_count: strikeCount, created_by: createdBy
+      reason, source, strike_count: strikeCount, created_by: createdBy,
+      assistant_eligible_ids: eligibleIds, assistant_total_count: eligibleIds.length,
+      assistant_review_status: eligibleIds.length ? "pending" : "skipped",
+      evidence_text: evidence.message_content ?? null,
+      evidence_channel_id: evidence.channel_id ?? null,
+      evidence_message_id: evidence.message_id ?? null
     }).select("*").single();
     if (error?.code === "23505") {
       const { data: alreadyPending, error: lookupError } = await db.from("aev_discord_ban_requests")
@@ -129,81 +138,141 @@ export function createGovernance({ db, audit, client }) {
       (settings?.log_channel_id && guild.channels.cache.get(settings.log_channel_id)) ||
       guild.channels.cache.find(c => c.name.includes("AI確認待ち") && c.isTextBased());
     if (channel?.isTextBased()) {
-      const embed = new EmbedBuilder().setColor(0xe74c3c).setTitle("BAN審査の承認待ち")
-        .setDescription(`対象：<@${targetId}>\n理由：${reason}\n経路：${source}\n警告回数：${strikeCount}`)
+      const evidenceText = data.evidence_text ? "\n\n**証拠メッセージ**\n" + String(data.evidence_text).slice(0, 1800) : "";
+      const embed = new EmbedBuilder().setColor(0xe67e22).setTitle(eligibleIds.length ? "BAN審査：管理補佐の証拠確認" : "BAN審査：管理者の最終判断")
+        .setDescription("対象：<@" + targetId + ">\n理由：" + reason + "\n経路：" + source + "\n警告回数：" + strikeCount + evidenceText)
         .addFields(
-          { name: "必要な承認", value: "管理者1人 ＋ 現役の管理補佐2人" },
-          { name: "現在の承認", value: "管理者 0/1・管理補佐 0/2" }
-        ).setFooter({ text: `ban-request:${data.id}` }).setTimestamp();
-      await channel.send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`aevban:approve:${data.id}`).setLabel("賛成").setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(`aevban:reject:${data.id}`).setLabel("反対").setStyle(ButtonStyle.Secondary)
-      )], allowedMentions: { parse: [] } });
+          { name: "管理補佐の審査", value: eligibleIds.length ? "現役管理補佐の過半数が賛成した場合も、BANには管理者の最終承認が必要です。" : "現役管理補佐がいないため、管理者の判断に委ねます。" },
+          { name: "重要", value: "AI判定・管理補佐の投票だけではBANされません。管理者が最終承認した場合のみ実行します。" }
+        ).setFooter({ text: "ban-request:" + data.id }).setTimestamp();
+      const buttons = eligibleIds.length
+        ? [
+            new ButtonBuilder().setCustomId("aevban:assistant:approve:" + data.id).setLabel("賛成").setStyle(ButtonStyle.Success),
+            new ButtonBuilder().setCustomId("aevban:assistant:reject:" + data.id).setLabel("反対").setStyle(ButtonStyle.Secondary)
+          ]
+        : [
+            new ButtonBuilder().setCustomId("aevban:final:approve:" + data.id).setLabel("最終承認してBAN").setStyle(ButtonStyle.Danger),
+            new ButtonBuilder().setCustomId("aevban:final:reject:" + data.id).setLabel("却下・BANしない").setStyle(ButtonStyle.Secondary)
+          ];
+      await channel.send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(buttons)], allowedMentions: { parse: [] } });
     }
     await audit(guild.id, createdBy, "ban_approval_requested", targetId, { request_id: data.id, source, strike_count: strikeCount });
     return data.id;
   }
 
-  async function vote(interaction, requestId, decision) {
-    const admin = isAdmin(interaction);
-    const assistant = admin ? null : await getAssistant(interaction.guildId, interaction.user.id);
-    if (!admin && !assistant) {
-      await interaction.reply({ content: "BAN審査は管理者または現役の管理補佐だけが行えます。", flags: MessageFlags.Ephemeral }); return;
+  async function assistantVote(interaction, requestId, decision) {
+    const assistant = await getAssistant(interaction.guildId, interaction.user.id);
+    if (!assistant) {
+      await interaction.reply({ content: "現役の管理補佐だけがこの段階に投票できます。", flags: MessageFlags.Ephemeral }); return;
     }
-    const { data: request, error: requestError } = await db.from("aev_discord_ban_requests")
+    const { data: request, error } = await db.from("aev_discord_ban_requests")
       .select("*").eq("id", requestId).eq("guild_id", interaction.guildId).maybeSingle();
-    if (requestError) throw requestError;
-    if (!request || request.status !== "pending") {
-      await interaction.reply({ content: "このBAN審査は既に終了しています。", flags: MessageFlags.Ephemeral }); return;
+    if (error) throw error;
+    if (!request || request.status !== "pending" || request.assistant_review_status !== "pending") {
+      await interaction.reply({ content: "管理補佐の審査は終了しています。", flags: MessageFlags.Ephemeral }); return;
+    }
+    if (!(request.assistant_eligible_ids ?? []).includes(interaction.user.id)) {
+      await interaction.reply({ content: "この審査の投票対象ではありません。", flags: MessageFlags.Ephemeral }); return;
     }
     if (request.user_id === interaction.user.id) {
       await interaction.reply({ content: "自分自身が対象の審査には投票できません。", flags: MessageFlags.Ephemeral }); return;
     }
     const { error: voteError } = await db.from("aev_discord_ban_votes").insert({
       request_id: requestId, guild_id: interaction.guildId, voter_id: interaction.user.id,
-      voter_type: admin ? "admin" : "assistant", decision
+      voter_type: "assistant", decision
     });
     if (voteError?.code === "23505") {
       await interaction.reply({ content: "この審査には既に投票済みです。", flags: MessageFlags.Ephemeral }); return;
     }
     if (voteError) throw voteError;
-    if (decision === "reject") {
-      await db.from("aev_discord_ban_requests").update({ status: "rejected", decided_at: new Date().toISOString() })
-        .eq("id", requestId).eq("status", "pending");
-      await audit(interaction.guildId, interaction.user.id, "ban_request_rejected", request.user_id, { request_id: requestId });
-      await interaction.update({ content: "BAN審査は反対票により却下されました。BANは実行されません。", embeds: [], components: [] });
+
+    const eligible = request.assistant_eligible_ids ?? [];
+    const { data: activeRows, error: activeError } = await db.from("aev_discord_assistants")
+      .select("user_id").eq("guild_id", interaction.guildId).eq("status", "active")
+      .in("user_id", eligible.length ? eligible : ["__none__"]);
+    if (activeError) throw activeError;
+    const activeIds = new Set((activeRows ?? []).map(x => x.user_id));
+    const total = eligible.filter(id => activeIds.has(id)).length;
+    const { data: votes, error: countError } = await db.from("aev_discord_ban_votes")
+      .select("voter_id,decision").eq("request_id", requestId).eq("voter_type", "assistant");
+    if (countError) throw countError;
+    const validVotes = (votes ?? []).filter(v => activeIds.has(v.voter_id));
+    const yes = validVotes.filter(v => v.decision === "approve").length;
+    const no = validVotes.filter(v => v.decision === "reject").length;
+    const remaining = Math.max(0, total - validVotes.length);
+    const majority = Math.floor(total / 2) + 1;
+    let stage = "pending";
+    if (total === 0 || yes + remaining < majority) stage = "deferred";
+    else if (yes >= majority) stage = "recommended";
+
+    if (stage === "pending") {
+      const embed = new EmbedBuilder().setColor(0xe67e22).setTitle("BAN審査：管理補佐の投票中")
+        .setDescription("対象：<@" + request.user_id + ">\\n理由：" + request.reason +
+          "\\n\\n賛成 " + yes + " / 反対 " + no + " / 未投票 " + remaining +
+          "\\n過半数に必要：" + majority + "票")
+        .addFields({ name: "重要", value: "この段階ではBANされません。投票終了後、管理者が最終判断します。" })
+        .setFooter({ text: "ban-request:" + requestId });
+      await interaction.update({ content: "投票を記録しました。", embeds: [embed], components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId("aevban:assistant:approve:" + requestId).setLabel("賛成").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId("aevban:assistant:reject:" + requestId).setLabel("反対").setStyle(ButtonStyle.Secondary)
+      )] });
       return;
     }
-    const { data: votes, error: countError } = await db.from("aev_discord_ban_votes")
-      .select("voter_type,decision").eq("request_id", requestId);
-    if (countError) throw countError;
-    const adminYes = (votes ?? []).filter(v => v.voter_type === "admin" && v.decision === "approve").length;
-    const assistantVoterIds = (votes ?? []).filter(v => v.voter_type === "assistant" && v.decision === "approve").map(v => v.voter_id);
-    const { data: activeAssistants, error: activeError } = await db.from("aev_discord_assistants")
-      .select("user_id").eq("guild_id", interaction.guildId).eq("status", "active").in("user_id", assistantVoterIds.length ? assistantVoterIds : ["__none__"]);
-    if (activeError) throw activeError;
-    const activeIds = new Set((activeAssistants ?? []).map(x => x.user_id));
-    const assistantYes = assistantVoterIds.filter(id => activeIds.has(id)).length;
-    if (adminYes < 1 || assistantYes < 2) {
-      const progress = new EmbedBuilder().setColor(0xe67e22).setTitle("BAN審査の承認待ち")
-        .setDescription(`対象：<@${request.user_id}>\n理由：${request.reason}\n経路：${request.source}\n警告回数：${request.strike_count}`)
-        .addFields(
-          { name: "管理者の承認", value: `${adminYes}/1`, inline: true },
-          { name: "管理補佐の承認", value: `${assistantYes}/2`, inline: true },
-          { name: "状態", value: "必要な承認数に達するまでBANしません。" }
-        ).setFooter({ text: `ban-request:${requestId}` });
-      await interaction.update({
-        content: "投票を記録しました。審査ボタンは必要な承認数に達するまで有効です。",
-        embeds: [progress],
-        components: [new ActionRowBuilder().addComponents(
-          new ButtonBuilder().setCustomId(`aevban:approve:${requestId}`).setLabel("賛成").setStyle(ButtonStyle.Danger),
-          new ButtonBuilder().setCustomId(`aevban:reject:${requestId}`).setLabel("反対").setStyle(ButtonStyle.Secondary)
-        )]
-      });
+
+    const { data: changed, error: updateError } = await db.from("aev_discord_ban_requests")
+      .update({ assistant_review_status: stage })
+      .eq("id", requestId).eq("status", "pending").eq("assistant_review_status", "pending")
+      .select("id").maybeSingle();
+    if (updateError) throw updateError;
+    if (!changed) {
+      await interaction.update({ content: "審査段階が既に更新されています。", embeds: [], components: [] }); return;
+    }
+    await audit(interaction.guildId, interaction.user.id, "assistant_ban_review_completed", request.user_id,
+      { request_id: requestId, recommendation: stage, yes, no, total });
+    const summary = new EmbedBuilder().setColor(0xe74c3c).setTitle("管理補佐審査完了：管理者の最終判断待ち")
+      .setDescription("対象：<@" + request.user_id + ">\\n理由：" + request.reason +
+        "\\n経路：" + request.source + "\\n警告回数：" + request.strike_count +
+        (request.evidence_text ? "\\n\\n**証拠メッセージ**\\n" + String(request.evidence_text).slice(0, 1800) : ""))
+      .addFields(
+        { name: "管理補佐の結論", value: stage === "recommended" ? "過半数賛成：BAN推奨" : "過半数未達：管理者判断" },
+        { name: "投票結果", value: yes + " 賛成 / " + no + " 反対 / 対象 " + total + "人" },
+        { name: "最終判断", value: "管理者が承認した場合のみBANします。" }
+      ).setFooter({ text: "ban-request:" + requestId }).setTimestamp();
+    await interaction.update({ content: "管理補佐の審査が終了しました。管理者の最終判断へ進みます。", embeds: [summary], components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("aevban:final:approve:" + requestId).setLabel("最終承認してBAN").setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId("aevban:final:reject:" + requestId).setLabel("却下・BANしない").setStyle(ButtonStyle.Secondary)
+    )] });
+  }
+
+  async function adminFinalDecision(interaction, requestId, decision) {
+    if (!isAdmin(interaction)) {
+      await interaction.reply({ content: "BANの最終判断はサーバー管理者だけが行えます。", flags: MessageFlags.Ephemeral }); return;
+    }
+    const { data: request, error } = await db.from("aev_discord_ban_requests")
+      .select("*").eq("id", requestId).eq("guild_id", interaction.guildId).maybeSingle();
+    if (error) throw error;
+    if (!request || request.status !== "pending") {
+      await interaction.reply({ content: "このBAN審査は既に終了しています。", flags: MessageFlags.Ephemeral }); return;
+    }
+    if (request.assistant_review_status === "pending") {
+      await interaction.reply({ content: "管理補佐の審査がまだ完了していません。", flags: MessageFlags.Ephemeral }); return;
+    }
+    if (decision === "reject") {
+      const { data: rejected, error: rejectError } = await db.from("aev_discord_ban_requests")
+        .update({ status: "rejected", admin_decision: "reject", admin_decided_by: interaction.user.id,
+          admin_decided_at: new Date().toISOString(), decided_at: new Date().toISOString() })
+        .eq("id", requestId).eq("status", "pending").select("id").maybeSingle();
+      if (rejectError) throw rejectError;
+      if (!rejected) {
+        await interaction.update({ content: "別の処理で審査が終了しました。", embeds: [], components: [] }); return;
+      }
+      await audit(interaction.guildId, interaction.user.id, "admin_rejected_ban", request.user_id, { request_id: requestId });
+      await interaction.update({ content: "管理者がBANを却下しました。BANは実行されません。", embeds: [], components: [] });
       return;
     }
     const { data: claimed, error: claimError } = await db.from("aev_discord_ban_requests")
-      .update({ status: "approved", decided_at: new Date().toISOString() })
+      .update({ status: "approved", admin_decision: "approve", admin_decided_by: interaction.user.id,
+        admin_decided_at: new Date().toISOString(), decided_at: new Date().toISOString() })
       .eq("id", requestId).eq("status", "pending").select("id").maybeSingle();
     if (claimError) throw claimError;
     if (!claimed) {
@@ -211,24 +280,36 @@ export function createGovernance({ db, audit, client }) {
     }
     try {
       const target = await interaction.guild.members.fetch(request.user_id).catch(() => null);
-      if (target?.permissions.has(PermissionFlagsBits.Administrator) || request.user_id === interaction.guild.ownerId || request.user_id === client.user.id) {
+      if (target?.permissions.has(PermissionFlagsBits.Administrator) ||
+          request.user_id === interaction.guild.ownerId || request.user_id === client.user.id) {
         throw new Error("対象者は管理者またはBotのためBANできません。");
       }
-      await interaction.guild.members.ban(request.user_id, { reason: `承認済みBAN：${request.reason}` });
+      await interaction.guild.members.ban(request.user_id, { reason: "管理者最終承認済みBAN：" + request.reason });
       const { error: blacklistError } = await db.from("aev_discord_blacklist").upsert({
         guild_id: interaction.guildId, user_id: request.user_id, username: request.username,
         reason: request.reason, banned_by: client.user.id
       }, { onConflict: "guild_id,user_id" });
       if (blacklistError) throw blacklistError;
       await db.from("aev_discord_ban_requests").update({ status: "executed", executed_at: new Date().toISOString() }).eq("id", requestId);
-      await audit(interaction.guildId, interaction.user.id, "approved_ban_executed", request.user_id, { request_id: requestId });
-      await interaction.update({ content: "管理者1人・管理補佐2人の承認を確認し、BANとブラックリスト登録を実行しました。", embeds: [], components: [] });
-    } catch (error) {
-      await db.from("aev_discord_ban_requests").update({ status: "failed", execution_error: String(error.message).slice(0, 500) }).eq("id", requestId);
-      await interaction.update({ content: `承認数は満たしましたがBAN処理に失敗しました：${error.message}`, embeds: [], components: [] });
+      await audit(interaction.guildId, interaction.user.id, "admin_approved_ban_executed", request.user_id, { request_id: requestId });
+      await interaction.update({ content: "管理者の最終承認を確認しました。BANとブラックリスト登録を実行しました。", embeds: [], components: [] });
+    } catch (banError) {
+      await db.from("aev_discord_ban_requests").update({ status: "failed", execution_error: String(banError.message).slice(0, 500) }).eq("id", requestId);
+      await interaction.update({ content: "管理者は承認しましたが、DiscordのBAN処理に失敗しました：" + banError.message, embeds: [], components: [] });
     }
   }
 
+  async function handle(interaction) {
+    if (interaction.isButton() && interaction.customId.startsWith("aevban:")) {
+      const parts = interaction.customId.split(":");
+      const decision = parts[2] === "approve" ? "approve" : "reject";
+      if (parts[1] === "assistant") await assistantVote(interaction, parts[3], decision);
+      else if (parts[1] === "final") await adminFinalDecision(interaction, parts[3], decision);
+      else await interaction.reply({ content: "審査ボタンが無効です。", flags: MessageFlags.Ephemeral });
+      return true;
+    }
+    return false;
+  }
   async function handle(interaction) {
     if (interaction.isButton() && interaction.customId.startsWith("aevban:")) {
       const [, action, id] = interaction.customId.split(":");
