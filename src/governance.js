@@ -28,6 +28,12 @@ export function createGovernance({ db, audit, client }) {
     if (member.permissions.has(PermissionFlagsBits.Administrator)) {
       await interaction.reply({ content: "既に管理者権限を持つユーザーは手伝い係として登録できません。", flags: MessageFlags.Ephemeral }); return;
     }
+    const { data: guildSettings, error: settingsError } = await db.from("aev_discord_guild_settings")
+      .select("admin_role_ids").eq("guild_id", interaction.guildId).maybeSingle();
+    if (settingsError) throw settingsError;
+    if (member.roles.cache.some(role => (guildSettings?.admin_role_ids ?? []).includes(role.id))) {
+      await interaction.reply({ content: "Bot内で管理者として登録されているユーザーは、管理補佐には採用できません。", flags: MessageFlags.Ephemeral }); return;
+    }
     const dangerous = [
       PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild,
       PermissionFlagsBits.ManageRoles, PermissionFlagsBits.ManageChannels,
