@@ -335,6 +335,23 @@ client.on("interactionCreate", async interaction => {
       return;
     }
 
+    if (interaction.commandName === "ban-request") {
+      if (!hasStaffAccess(interaction, settings)) {
+        await interaction.reply({ content: "管理者または管理補佐のみBAN審査を申請できます。", flags: MessageFlags.Ephemeral });
+        return;
+      }
+      const user = interaction.options.getUser("member", true);
+      const reason = interaction.options.getString("reason", true);
+      const requestId = await governance.createBanRequest(
+        interaction.guild, user.id, user.tag, reason, "manual_request", 0, interaction.user.id
+      );
+      await interaction.reply({
+        content: `BAN審査を作成しました（${requestId}）。管理者1人＋現役の管理補佐2人の承認が必要です。`,
+        flags: MessageFlags.Ephemeral
+      });
+      return;
+    }
+
     if (interaction.commandName === "warn") {
       const staff = memberHasAnyRole(interaction.member, settings.staff_role_ids);
       if (!hasAdminAccess(interaction, settings) && !staff) {
