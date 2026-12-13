@@ -13,6 +13,7 @@ const commands = [
     .addUserOption(o => o.setName("member").setDescription("解雇するユーザー").setRequired(true)),
   new SlashCommandBuilder().setName("role-review").setDescription("既存構成を分析し、推奨ロールを承認制で作成します"),
   new SlashCommandBuilder().setName("setup").setDescription("対話式メニューでサーバー構成を設定・作成します"),
+  new SlashCommandBuilder().setName("rebuild").setDescription("既存構成を確認しながらサーバーを再構築します（既存リソースは削除しません）"),
   new SlashCommandBuilder().setName("ai-monitor").setDescription("AIテキスト監視の有効・無効を切り替えます")
     .addBooleanOption(o => o.setName("enabled").setDescription("trueで有効、falseで無効").setRequired(true)),
   new SlashCommandBuilder().setName("review").setDescription("AIが検知した確認待ち項目を1件表示します"),
