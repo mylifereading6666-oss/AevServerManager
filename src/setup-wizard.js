@@ -221,6 +221,19 @@ export function createSetupWizard({ db, audit, saveResource }) {
             }
           }
         }
+        const shortsParent = guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && c.name === CHANNELS.info.category)
+          ?? await ensureCategory(guild, "📺 CREATOR");
+        const shortsChannel = await ensureChannel(guild, "ショート管理", ChannelType.GuildText, shortsParent, [
+          { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
+          { id: botMember.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks] }
+        ]);
+        await shortsChannel.permissionOverwrites.edit(guild.roles.everyone, {
+          ViewChannel: true, ReadMessageHistory: true, SendMessages: false
+        });
+        await shortsChannel.permissionOverwrites.edit(botMember, {
+          ViewChannel: true, SendMessages: true, ReadMessageHistory: true, EmbedLinks: true
+        });
+        created.push(shortsChannel);
         const review = created.find(c => c.name.startsWith("AI確認待ち")) ?? null;
         const rulesChannel = created.find(c => c.name === "ルール") ?? null;
         const ticketPanel = created.find(c => c.name === "お問い合わせ") ?? null;
@@ -231,7 +244,7 @@ export function createSetupWizard({ db, audit, saveResource }) {
           log_channel_id: log?.id ?? null, review_channel_id: review?.id ?? null,
           onboarding_enabled: Boolean(rulesChannel), pending_role_id: pendingRole.id,
           member_role_id: memberRole.id, rules_channel_id: rulesChannel?.id ?? null,
-          ticket_panel_channel_id: ticketPanel?.id ?? null,
+          ticket_panel_channel_id: ticketPanel?.id ?? null,\n          shorts_channel_id: shortsChannel.id,
           ai_moderation_enabled: Boolean(state.ai && process.env.OPENAI_API_KEY),
           setup_completed: true
         };
