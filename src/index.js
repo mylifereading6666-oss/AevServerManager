@@ -39,7 +39,7 @@ async function saveResource(guildId, resourceType, resourceKey, discordId) {
   if (error) throw error;
 }
 const setupWizard = createSetupWizard({ db, audit, saveResource });
-const communityFeatures = createCommunityFeatures({ db, audit });
+const communityFeatures = createCommunityFeatures({ db, audit, saveResource });
 function memberHasAnyRole(member, roleIds = []) {
   const roles = member?.roles;
   if (Array.isArray(roles)) return roles.some(id => roleIds.includes(id));
