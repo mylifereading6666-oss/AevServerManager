@@ -4,6 +4,7 @@ import {
   EmbedBuilder, MessageFlags, ButtonBuilder, ButtonStyle, ActionRowBuilder
 } from "discord.js";
 import { createClient } from "@supabase/supabase-js";
+import { createSetupWizard } from "./setup-wizard.js";
 
 for (const key of ["DISCORD_TOKEN", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
   if (!process.env[key]) throw new Error(`Missing environment variable: ${key}`);
@@ -36,6 +37,7 @@ async function saveResource(guildId, resourceType, resourceKey, discordId) {
   }, { onConflict: "guild_id,resource_type,resource_key" });
   if (error) throw error;
 }
+const setupWizard = createSetupWizard({ db, audit, saveResource });
 function memberHasAnyRole(member, roleIds = []) {
   const roles = member?.roles;
   if (Array.isArray(roles)) return roles.some(id => roleIds.includes(id));
@@ -231,6 +233,15 @@ client.on("messageCreate", async message => {
 
 client.on("interactionCreate", async interaction => {
   try {
+    if (interaction.isModalSubmit() && interaction.customId.startsWith("aevsetup-modal:")) {
+      await setupWizard.handleModal(interaction);
+      return;
+    }
+    if ((interaction.isButton() || interaction.isStringSelectMenu()) &&
+        interaction.customId.startsWith("aevsetup:")) {
+      await setupWizard.handle(interaction);
+      return;
+    }
     if (interaction.isButton() && interaction.customId.startsWith("aevreview:")) {
       if (!interaction.guild) return;
       const settings = await getSettings(interaction.guildId);
@@ -256,35 +267,7 @@ client.on("interactionCreate", async interaction => {
         await interaction.reply({ content: "サーバー管理者のみ実行できます。", flags: MessageFlags.Ephemeral });
         return;
       }
-      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const memberRole = await ensureRole(interaction.guild, "メンバー");
-      const staffRole = await ensureRole(interaction.guild, "管理スタッフ");
-      const category = await ensureCategory(interaction.guild, "サーバー管理");
-      const botMember = await interaction.guild.members.fetchMe();
-      const overwrites = [
-        { id: interaction.guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-        { id: staffRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] },
-        { id: botMember.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks] }
-      ];
-      const logChannel = await ensureText(interaction.guild, "管理ログ", category, overwrites);
-      const reportChannel = await ensureText(interaction.guild, "通報", category, overwrites);
-      const reviewChannel = await ensureText(interaction.guild, "AI確認待ち", category, overwrites);
-      const { error } = await db.from("aev_discord_guild_settings").upsert({
-        guild_id: interaction.guildId, guild_name: interaction.guild.name,
-        configured_by: interaction.user.id, staff_role_ids: [staffRole.id],
-        log_channel_id: logChannel.id, review_channel_id: reviewChannel.id, setup_completed: true
-      }, { onConflict: "guild_id" });
-      if (error) throw error;
-      await Promise.all([
-        saveResource(interaction.guildId, "role", "member", memberRole.id),
-        saveResource(interaction.guildId, "role", "staff", staffRole.id),
-        saveResource(interaction.guildId, "category", "management", category.id),
-        saveResource(interaction.guildId, "channel", "logs", logChannel.id),
-        saveResource(interaction.guildId, "channel", "reports", reportChannel.id),
-        saveResource(interaction.guildId, "channel", "ai-review", reviewChannel.id)
-      ]);
-      await audit(interaction.guildId, interaction.user.id, "setup_completed");
-      await interaction.editReply("セットアップ完了。AI確認待ちチャンネルを作成しました。管理スタッフへのロール付与を管理者が行ってください。AI監視は /ai-monitor で有効化できます。");
+      await setupWizard.start(interaction);
       return;
     }
 
