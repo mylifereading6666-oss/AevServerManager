@@ -7,6 +7,10 @@ for (const key of ["DISCORD_TOKEN", "DISCORD_CLIENT_ID"]) {
 
 const commands = [
   new SlashCommandBuilder().setName("ping").setDescription("Botの応答を確認します"),
+  new SlashCommandBuilder().setName("hire").setDescription("管理者の手伝い係を採用します")
+    .addUserOption(o => o.setName("member").setDescription("採用するユーザー").setRequired(true)),
+  new SlashCommandBuilder().setName("fire").setDescription("管理者の手伝い係を解雇します")
+    .addUserOption(o => o.setName("member").setDescription("解雇するユーザー").setRequired(true)),
   new SlashCommandBuilder().setName("role-review").setDescription("既存構成を分析し、推奨ロールを承認制で作成します"),
   new SlashCommandBuilder().setName("setup").setDescription("対話式メニューでサーバー構成を設定・作成します"),
   new SlashCommandBuilder().setName("ai-monitor").setDescription("AIテキスト監視の有効・無効を切り替えます")
