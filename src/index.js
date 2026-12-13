@@ -6,6 +6,8 @@ import {
 import { createClient } from "@supabase/supabase-js";
 import { createSetupWizard } from "./setup-wizard.js";
 import { createCommunityFeatures } from "./community-features.js";
+import { createGovernance } from "./governance.js";
+import { createYoutubeShorts } from "./youtube-shorts.js";
 
 for (const key of ["DISCORD_TOKEN", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
   if (!process.env[key]) throw new Error(`Missing environment variable: ${key}`);
@@ -40,6 +42,8 @@ async function saveResource(guildId, resourceType, resourceKey, discordId) {
 }
 const setupWizard = createSetupWizard({ db, audit, saveResource });
 const communityFeatures = createCommunityFeatures({ db, audit, saveResource });
+const governance = createGovernance({ db, audit, client });
+const youtubeShorts = createYoutubeShorts({ db, client, audit });
 function memberHasAnyRole(member, roleIds = []) {
   const roles = member?.roles;
   if (Array.isArray(roles)) return roles.some(id => roleIds.includes(id));
@@ -165,32 +169,25 @@ async function resolveReview(interaction, reviewId, decision, settings) {
     return;
   }
 
-  let banned = false;
+  let banRequestId = null;
   if (data.strike_count >= settings.warning_limit && settings.auto_ban_enabled) {
-    try {
-      await interaction.guild.members.ban(review.user_id, { reason: `スタッフ確認済み違反：警告${data.strike_count}回目` });
-      const { error: blacklistError } = await db.from("aev_discord_blacklist").upsert({
-        guild_id: interaction.guildId, user_id: review.user_id, username: review.username,
-        reason: `スタッフ確認済み違反：警告${data.strike_count}回目`,
-        strike_id: data.strike_id, banned_by: client.user.id
-      }, { onConflict: "guild_id,user_id" });
-      if (blacklistError) throw blacklistError;
-      banned = true;
-    } catch (banError) {
-      console.error("Automatic ban failed:", banError);
-    }
+    banRequestId = await governance.createBanRequest(
+      interaction.guild, review.user_id, review.username,
+      `AI検知後にスタッフが違反確定：警告${data.strike_count}回目`,
+      "ai_review", data.strike_count, interaction.user.id
+    );
   }
-  await audit(interaction.guildId, interaction.user.id, banned ? "ai_review_ban" : "ai_review_approved",
-    review.user_id, { review_id: reviewId, strike_count: data.strike_count });
+  await audit(interaction.guildId, interaction.user.id, banRequestId ? "ban_approval_requested" : "ai_review_approved",
+    review.user_id, { review_id: reviewId, strike_count: data.strike_count, ban_request_id: banRequestId });
   await interaction.update({
-    content: banned
-      ? `スタッフ確認済み：違反を確定し、警告${data.strike_count}回目のためBAN・ブラックリスト登録しました。`
+    content: banRequestId
+      ? `スタッフ確認済み：警告${data.strike_count}回目。BANは管理者1人＋管理補佐2人の審査に回しました。`
       : `スタッフ確認済み：警告を記録しました（${data.strike_count}/${settings.warning_limit}）。`,
     embeds: [], components: []
   });
 }
 
-client.once("ready", () => console.log(`Online: ${client.user.tag}`));
+client.once("ready", () => { console.log(`Online: ${client.user.tag}`); youtubeShorts.start(); });
 client.on("guildMemberAdd", member => communityFeatures.onMemberJoin(member).catch(error => console.error("Onboarding failed:", error)));
 
 client.on("guildCreate", async guild => {
@@ -236,6 +233,7 @@ client.on("messageCreate", async message => {
 
 client.on("interactionCreate", async interaction => {
   try {
+    if (await governance.handle(interaction)) return;
     if (await communityFeatures.handle(interaction)) return;
     if (interaction.isModalSubmit() && interaction.customId.startsWith("aevsetup-modal:")) {
       await setupWizard.handleModal(interaction);
@@ -259,6 +257,12 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (!interaction.isChatInputCommand() || !interaction.guild) return;
+    if (interaction.commandName === "hire" || interaction.commandName === "fire") {
+      const target = interaction.options.getUser("member", true);
+      if (interaction.commandName === "hire") await governance.hire(interaction, target);
+      else await governance.fire(interaction, target);
+      return;
+    }
     if (interaction.commandName === "role-review") {
       await communityFeatures.showRoleReview(interaction);
       return;
@@ -359,24 +363,22 @@ client.on("interactionCreate", async interaction => {
         .select("id", { count: "exact", head: true })
         .eq("guild_id", interaction.guildId).eq("user_id", user.id);
       if (countError) throw countError;
-      let banned = false;
+      let banRequestId = null;
       if (count >= settings.warning_limit && settings.auto_ban_enabled) {
-        await interaction.guild.members.ban(user.id, { reason: `警告${count}回目: ${reason}` });
-        const { error } = await db.from("aev_discord_blacklist").upsert({
-          guild_id: interaction.guildId, user_id: user.id, username: user.tag,
-          reason: `警告${count}回目: ${reason}`, strike_id: inserted.id, banned_by: client.user.id
-        }, { onConflict: "guild_id,user_id" });
-        if (error) throw error;
-        banned = true;
+        banRequestId = await governance.createBanRequest(
+          interaction.guild, user.id, user.tag, `警告${count}回目: ${reason}`,
+          "manual_warn", count, interaction.user.id
+        );
       }
-      await audit(interaction.guildId, interaction.user.id, banned ? "member_banned" : "member_warned",
-        user.id, { count, type, reason });
+      await audit(interaction.guildId, interaction.user.id, banRequestId ? "ban_approval_requested" : "member_warned",
+        user.id, { count, type, reason, ban_request_id: banRequestId });
       const log = settings.log_channel_id && interaction.guild.channels.cache.get(settings.log_channel_id);
       if (log?.isTextBased()) await log.send({ embeds: [new EmbedBuilder()
-        .setTitle(banned ? "自動BAN" : "警告記録")
+        .setTitle(banRequestId ? "BAN審査依頼" : "警告記録")
         .setDescription(`対象: <@${user.id}>\n回数: ${count}/${settings.warning_limit}\n理由: ${reason}`).setTimestamp()] });
       await interaction.reply({
-        content: banned ? `警告${count}回目のため <@${user.id}> をBANし、ブラックリストに登録しました。`
+        content: banRequestId
+          ? `警告${count}回目のため、管理者1人＋管理補佐2人のBAN審査に回しました。`
           : `警告を記録しました（${count}/${settings.warning_limit}）。`,
         flags: MessageFlags.Ephemeral
       });
