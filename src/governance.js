@@ -108,7 +108,12 @@ export function createGovernance({ db, audit, client }) {
   async function createBanRequest(guild, targetId, username, reason, source, strikeCount = 0, createdBy = null, evidence = {}) {
     if (targetId === guild.ownerId || targetId === client.user.id) throw new Error("サーバー所有者またはBotはBAN対象にできません。");
     const target = await guild.members.fetch(targetId).catch(() => null);
-    if (target?.permissions.has(PermissionFlagsBits.Administrator)) throw new Error("管理者権限を持つユーザーはBAN審査対象外です。");
+    const { data: guildConfig } = await db.from("aev_discord_guild_settings")
+      .select("admin_role_ids").eq("guild_id", guild.id).maybeSingle();
+    if (target?.permissions.has(PermissionFlagsBits.Administrator) ||
+        target?.roles.cache.some(r => (guildConfig?.admin_role_ids ?? []).includes(r.id))) {
+      throw new Error("管理者権限を持つユーザーはBAN審査対象外です。");
+    }
     const { data: pending } = await db.from("aev_discord_ban_requests")
       .select("id").eq("guild_id", guild.id).eq("user_id", targetId).eq("status", "pending").limit(1).maybeSingle();
     if (pending) return pending.id;
@@ -161,6 +166,9 @@ export function createGovernance({ db, audit, client }) {
   }
 
   async function assistantVote(interaction, requestId, decision) {
+    if (isAdmin(interaction)) {
+      await interaction.reply({ content: "管理者は管理補佐投票ではなく、最終審査を行ってください。", flags: MessageFlags.Ephemeral }); return;
+    }
     const assistant = await getAssistant(interaction.guildId, interaction.user.id);
     if (!assistant) {
       await interaction.reply({ content: "現役の管理補佐だけがこの段階に投票できます。", flags: MessageFlags.Ephemeral }); return;
@@ -207,9 +215,9 @@ export function createGovernance({ db, audit, client }) {
 
     if (stage === "pending") {
       const embed = new EmbedBuilder().setColor(0xe67e22).setTitle("BAN審査：管理補佐の投票中")
-        .setDescription("対象：<@" + request.user_id + ">\\n理由：" + request.reason +
-          "\\n\\n賛成 " + yes + " / 反対 " + no + " / 未投票 " + remaining +
-          "\\n過半数に必要：" + majority + "票")
+        .setDescription("対象：<@" + request.user_id + ">\n理由：" + request.reason +
+          "\n\n賛成 " + yes + " / 反対 " + no + " / 未投票 " + remaining +
+          "\n過半数に必要：" + majority + "票")
         .addFields({ name: "重要", value: "この段階ではBANされません。投票終了後、管理者が最終判断します。" })
         .setFooter({ text: "ban-request:" + requestId });
       await interaction.update({ content: "投票を記録しました。", embeds: [embed], components: [new ActionRowBuilder().addComponents(
@@ -230,9 +238,9 @@ export function createGovernance({ db, audit, client }) {
     await audit(interaction.guildId, interaction.user.id, "assistant_ban_review_completed", request.user_id,
       { request_id: requestId, recommendation: stage, yes, no, total });
     const summary = new EmbedBuilder().setColor(0xe74c3c).setTitle("管理補佐審査完了：管理者の最終判断待ち")
-      .setDescription("対象：<@" + request.user_id + ">\\n理由：" + request.reason +
-        "\\n経路：" + request.source + "\\n警告回数：" + request.strike_count +
-        (request.evidence_text ? "\\n\\n**証拠メッセージ**\\n" + String(request.evidence_text).slice(0, 1800) : ""))
+      .setDescription("対象：<@" + request.user_id + ">\n理由：" + request.reason +
+        "\n経路：" + request.source + "\n警告回数：" + request.strike_count +
+        (request.evidence_text ? "\n\n**証拠メッセージ**\n" + String(request.evidence_text).slice(0, 1800) : ""))
       .addFields(
         { name: "管理補佐の結論", value: stage === "recommended" ? "過半数賛成：BAN推奨" : "過半数未達：管理者判断" },
         { name: "投票結果", value: yes + " 賛成 / " + no + " 反対 / 対象 " + total + "人" },
@@ -280,7 +288,10 @@ export function createGovernance({ db, audit, client }) {
     }
     try {
       const target = await interaction.guild.members.fetch(request.user_id).catch(() => null);
+      const { data: guildConfig } = await db.from("aev_discord_guild_settings")
+        .select("admin_role_ids").eq("guild_id", interaction.guildId).maybeSingle();
       if (target?.permissions.has(PermissionFlagsBits.Administrator) ||
+          target?.roles.cache.some(r => (guildConfig?.admin_role_ids ?? []).includes(r.id)) ||
           request.user_id === interaction.guild.ownerId || request.user_id === client.user.id) {
         throw new Error("対象者は管理者またはBotのためBANできません。");
       }
