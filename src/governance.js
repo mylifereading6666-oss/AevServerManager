@@ -176,7 +176,21 @@ export function createGovernance({ db, audit, client }) {
     const activeIds = new Set((activeAssistants ?? []).map(x => x.user_id));
     const assistantYes = assistantVoterIds.filter(id => activeIds.has(id)).length;
     if (adminYes < 1 || assistantYes < 2) {
-      await interaction.update({ content: `承認を記録しました。管理者 ${adminYes}/1・管理補佐 ${assistantYes}/2。必要数に達するまでBANされません。`, embeds: [], components: [] });
+      const progress = new EmbedBuilder().setColor(0xe67e22).setTitle("BAN審査の承認待ち")
+        .setDescription(`対象：<@${request.user_id}>\n理由：${request.reason}\n経路：${request.source}\n警告回数：${request.strike_count}`)
+        .addFields(
+          { name: "管理者の承認", value: `${adminYes}/1`, inline: true },
+          { name: "管理補佐の承認", value: `${assistantYes}/2`, inline: true },
+          { name: "状態", value: "必要な承認数に達するまでBANしません。" }
+        ).setFooter({ text: `ban-request:${requestId}` });
+      await interaction.update({
+        content: "投票を記録しました。審査ボタンは必要な承認数に達するまで有効です。",
+        embeds: [progress],
+        components: [new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId(`aevban:approve:${requestId}`).setLabel("賛成").setStyle(ButtonStyle.Danger),
+          new ButtonBuilder().setCustomId(`aevban:reject:${requestId}`).setLabel("反対").setStyle(ButtonStyle.Secondary)
+        )]
+      });
       return;
     }
     const { data: claimed, error: claimError } = await db.from("aev_discord_ban_requests")
