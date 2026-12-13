@@ -28,7 +28,19 @@ export function createGovernance({ db, audit, client }) {
     if (member.permissions.has(PermissionFlagsBits.Administrator)) {
       await interaction.reply({ content: "既に管理者権限を持つユーザーは手伝い係として登録できません。", flags: MessageFlags.Ephemeral }); return;
     }
+    const dangerous = [
+      PermissionFlagsBits.Administrator, PermissionFlagsBits.ManageGuild,
+      PermissionFlagsBits.ManageRoles, PermissionFlagsBits.ManageChannels,
+      PermissionFlagsBits.ManageWebhooks, PermissionFlagsBits.BanMembers,
+      PermissionFlagsBits.KickMembers
+    ];
+    if (dangerous.some(permission => member.permissions.has(permission))) {
+      await interaction.reply({ content: "対象ユーザーは既に強い管理権限を持っています。安全のため管理補佐には採用できません。", flags: MessageFlags.Ephemeral }); return;
+    }
     let role = interaction.guild.roles.cache.find(r => r.name === "管理補佐");
+    if (role && dangerous.some(permission => role.permissions.has(permission))) {
+      await interaction.reply({ content: "既存の「管理補佐」ロールに強い権限が付いています。管理者が権限を確認・整理してから再実行してください。", flags: MessageFlags.Ephemeral }); return;
+    }
     if (!role) {
       role = await interaction.guild.roles.create({
         name: "管理補佐", color: 0x5865f2, permissions: [],
