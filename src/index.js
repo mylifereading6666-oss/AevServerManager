@@ -376,10 +376,15 @@ client.on("interactionCreate", async interaction => {
       const reportText = "通報理由：" + reason + (evidence ? "\n証拠・補足：" + evidence : "");
       let aiSummary = "AI分析は未実施";
       if (settings.ai_moderation_enabled && process.env.OPENAI_API_KEY) {
-        const analysis = await moderateText(reportText);
-        aiSummary = analysis.flagged
-          ? "AIが要確認と判定（カテゴリ：" + Object.keys(analysis.categories ?? {}).filter(k => analysis.categories[k]).join(", ") + "）"
-          : "AIによる要確認フラグなし（人による確認は継続）";
+        try {
+          const analysis = await moderateText(reportText);
+          aiSummary = analysis.flagged
+            ? "AIが要確認と判定（カテゴリ：" + Object.keys(analysis.categories ?? {}).filter(k => analysis.categories[k]).join(", ") + "）"
+            : "AIによる要確認フラグなし（人による確認は継続）";
+        } catch (analysisError) {
+          console.error("Report AI triage failed:", analysisError);
+          aiSummary = "AI分析に失敗（管理スタッフによる確認が必要）";
+        }
       }
       const requestId = await governance.createBanRequest(
         interaction.guild, user.id, user.tag,
