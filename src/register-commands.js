@@ -8,6 +8,9 @@ for (const key of ["DISCORD_TOKEN", "DISCORD_CLIENT_ID"]) {
 const commands = [
   new SlashCommandBuilder().setName("ping").setDescription("Botの応答を確認します"),
   new SlashCommandBuilder().setName("setup").setDescription("管理用ロールとチャンネルを作成します"),
+  new SlashCommandBuilder().setName("ai-monitor").setDescription("AIテキスト監視の有効・無効を切り替えます")
+    .addBooleanOption(o => o.setName("enabled").setDescription("trueで有効、falseで無効").setRequired(true)),
+  new SlashCommandBuilder().setName("review").setDescription("AIが検知した確認待ち項目を1件表示します"),
   new SlashCommandBuilder().setName("warn").setDescription("確認済みの違反を記録します")
     .addUserOption(o => o.setName("member").setDescription("対象メンバー").setRequired(true))
     .addStringOption(o => o.setName("reason").setDescription("違反理由").setRequired(true).setMaxLength(500))
