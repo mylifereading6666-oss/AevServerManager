@@ -10,14 +10,15 @@ Aev0rnJP Discord server management bot.
 
 ## Commands
 - `/ping`: connection check
-- `/setup`: opens an interactive, ephemeral setup wizard for server template, categories/channels, roles, member access, and AI moderation. Review the preview before creating resources. Existing resources are not deleted or permission-modified; unsafe same-name private resources are left untouched and safe alternatives are created.
+- `/setup`: opens an interactive, ephemeral setup wizard for server template, categories/channels, roles, member access, and AI moderation. Review the preview before creating resources. Existing resources are not deleted. The setup adds a dedicated pending-member permission rule; restricted-access mode also adds the selected member-role allowance.
 - `/ai-monitor enabled:true|false`: enable/disable AI text monitoring (server admin only)
 - `/review`: show the next pending AI review (staff only)
 - Review buttons: staff can confirm a violation or dismiss it
 - `/warn`: manually record a staff-confirmed violation
 - `/warnings`: inspect strike history\n- `/role-review`: analyze the current server roles and present a proposal; only missing standard roles are created after administrator approval. Existing role permissions and hierarchy are not modified.
 
-## Interactive server setup\n- `/setup` opens a multi-step Discord menu; no external dashboard is required.\n- Choose a server type (game community, friends, creator/fan, study/work, or custom).\n- Select channel categories, add custom text channels, choose roles, and enter game-specific role names.\n- Configure new-member visibility and AI moderation, then review a preview and explicitly confirm.\n- Staff-only and report channels are created with private visibility. Existing channels and roles are not deleted or permission-overwritten. Existing unsafe same-name channels are not reused for private areas.\n- Administrator roles are not created automatically; the server owner retains control of administrator assignment and role hierarchy.\n\n## Member onboarding and tickets
+## Interactive server setup
+- `/setup` opens a multi-step Discord menu; no external dashboard is required.\n- Choose a server type (game community, friends, creator/fan, study/work, or custom).\n- Select channel categories, add custom text channels, choose roles, and enter game-specific role names.\n- Configure new-member visibility and AI moderation, then review a preview and explicitly confirm.\n- Staff-only and report channels are created with private visibility. Existing channels and roles are not deleted. Existing unsafe same-name channels are not reused for private areas.\n- Administrator roles are not created automatically; the server owner retains control of administrator assignment and role hierarchy.\n\n## Member onboarding and tickets
 - New members receive the `仮参加` role and can access the rules channel only.
 - They must read the rules and press the agreement button; the bot then swaps `仮参加` for `メンバー`.
 - The pending-role channel restrictions are role-specific and do not hide channels from existing members.
