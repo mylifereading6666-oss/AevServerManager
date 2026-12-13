@@ -220,10 +220,21 @@ export function createCommunityFeatures({ db, audit }) {
       { key: "moderator", name: "モデレーター", color: 0x3498db, permissions: [PermissionFlagsBits.ModerateMembers, PermissionFlagsBits.ManageMessages], reason: "チャット管理とタイムアウト対応用" },
       { key: "notify", name: "お知らせ通知", color: 0x2ecc71, permissions: [], reason: "告知通知を希望するメンバー用" }
     ];
-    const missing = candidates.filter(x => !normalized.some(n => n === x.name.toLowerCase() || n.includes(x.name.toLowerCase())));
-    const gameWords = ["fortnite","フォートナイト","minecraft","マインクラフト","原神","genshin","apex","エーペックス","valorant","ヴァロラント"];
+    const gameCatalog = [
+      { name: "Fortnite", terms: ["fortnite", "フォートナイト"] },
+      { name: "Minecraft", terms: ["minecraft", "マインクラフト"] },
+      { name: "原神", terms: ["原神", "genshin"] },
+      { name: "Apex Legends", terms: ["apex", "エーペックス"] },
+      { name: "VALORANT", terms: ["valorant", "ヴァロラント"] }
+    ];
     const discovered = [...guild.channels.cache.values()].map(c => c.name.toLowerCase()).join(" ");
-    const games = gameWords.filter(word => discovered.includes(word));
+    const games = gameCatalog.filter(game => game.terms.some(term => discovered.includes(term)))
+      .map(game => game.name);
+    for (const game of games) candidates.push({
+      key: `game:${game}`, name: game, color: 0x9b59b6, permissions: [],
+      reason: `既存チャンネルから検出した ${game} の参加者ロール`
+    });
+    const missing = candidates.filter(x => !normalized.some(n => n === x.name.toLowerCase() || n.includes(x.name.toLowerCase())));
     return { existing, missing, games, candidates };
   }
 
