@@ -97,11 +97,21 @@ async function ensureRole(guild, definition) {
   });
   return role;
 }
-async function ensureCategory(guild, name, overwrites = []) {
+async function ensureCategory(guild, name, overwrites = [], botMember = null) {
   const privateExpected = overwrites.some(x => x.id === guild.roles.everyone.id &&
     (x.deny ?? []).includes(PermissionFlagsBits.ViewChannel));
-  const safe = guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && c.name === name &&
-    (!privateExpected || c.permissionOverwrites.cache.get(guild.roles.everyone.id)?.deny.has(PermissionFlagsBits.ViewChannel)));
+  const safe = guild.channels.cache.find(c => {
+    if (c.type !== ChannelType.GuildCategory || c.name !== name) return false;
+    if (privateExpected && !c.permissionOverwrites.cache.get(guild.roles.everyone.id)?.deny.has(PermissionFlagsBits.ViewChannel)) return false;
+    // Do not reuse a pre-existing category that the bot cannot view/manage.
+    // This prevents Missing Access when applying permission overwrites later.
+    if (botMember) {
+      const permissions = c.permissionsFor(botMember);
+      if (!permissions?.has(PermissionFlagsBits.ViewChannel) ||
+          !permissions?.has(PermissionFlagsBits.ManageChannels)) return false;
+    }
+    return true;
+  });
   if (safe) return safe;
   let candidate = name, suffix = 1;
   while (guild.channels.cache.some(c => c.name === candidate)) candidate = `${name}-管理${suffix++}`;
@@ -202,7 +212,7 @@ export function createSetupWizard({ db, audit, saveResource }) {
         for (const channelKey of state.channels) {
           const definition = CHANNELS[channelKey];
           if (!definition) continue;
-          const parent = await ensureCategory(guild, definition.category, channelKey === "staff" ? staffOverwrites : []);
+          const parent = await ensureCategory(guild, definition.category, channelKey === "staff" ? staffOverwrites : [], botMember);
           for (const name of definition.text ?? []) {
             const privateChannel = channelKey === "staff" || name === "通報";
             const channel = await ensureChannel(guild, name, ChannelType.GuildText, parent, privateChannel ? staffOverwrites : []);
@@ -214,7 +224,7 @@ export function createSetupWizard({ db, audit, saveResource }) {
           }
         }
         if (state.extraChannels.length) {
-          const parent = await ensureCategory(guild, CHANNELS.community.category);
+          const parent = await ensureCategory(guild, CHANNELS.community.category, [], botMember);
           for (const name of state.extraChannels) created.push(await ensureChannel(guild, name, ChannelType.GuildText, parent, []));
         }
         const memberRole = roles.member ?? await ensureRole(guild, ROLE_DEFS.member);
@@ -231,7 +241,7 @@ export function createSetupWizard({ db, audit, saveResource }) {
             }
           }
         }
-        const guideCategory = await ensureCategory(guild, "📚 コマンド一覧");
+        const guideCategory = await ensureCategory(guild, "📚 コマンド一覧", [], botMember);
         const { data: priorSettings } = await db.from("aev_discord_guild_settings")
           .select("admin_role_ids,staff_role_ids").eq("guild_id", guild.id).maybeSingle();
         const adminRoleIds = new Set(priorSettings?.admin_role_ids ?? []);
@@ -323,7 +333,7 @@ export function createSetupWizard({ db, audit, saveResource }) {
         created.push(...guideChannels);
 
         const shortsParent = guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && c.name === CHANNELS.info.category)
-          ?? await ensureCategory(guild, "📺 CREATOR");
+          ?? await ensureCategory(guild, "📺 CREATOR", [], botMember);
         const shortsChannel = await ensureChannel(guild, "ショート管理", ChannelType.GuildText, shortsParent, [
           { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
           { id: botMember.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks] }
