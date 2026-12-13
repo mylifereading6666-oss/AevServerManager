@@ -182,6 +182,16 @@ export function createSetupWizard({ db, audit, saveResource }) {
             roles[`game:${name}`] = role;
           }
         }
+        let assistantRole = guild.roles.cache.find(r => r.name === "管理補佐");
+        if (!assistantRole) {
+          assistantRole = await guild.roles.create({
+            name: "管理補佐", color: 0x5865f2, permissions: [],
+            reason: "AevServerManager command guide hierarchy"
+          });
+        }
+        if (assistantRole.permissions.bitfield !== 0n) {
+          throw new Error("既存の「管理補佐」ロールに権限が設定されています。権限を0にしてから再実行してください。");
+        }
         const staffRole = roles.staff ?? roles.moderator;
         const staffOverwrites = [
           { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
@@ -221,6 +231,82 @@ export function createSetupWizard({ db, audit, saveResource }) {
             }
           }
         }
+        const guideCategory = await ensureCategory(guild, "📚 コマンド一覧");
+        const { data: priorSettings } = await db.from("aev_discord_guild_settings")
+          .select("admin_role_ids,staff_role_ids").eq("guild_id", guild.id).maybeSingle();
+        const adminRoleIds = new Set(priorSettings?.admin_role_ids ?? []);
+        const adminRoles = guild.roles.cache.filter(role =>
+          role.permissions.has(PermissionFlagsBits.Administrator) || adminRoleIds.has(role.id));
+        const botGuideOverwrite = {
+          id: botMember.id,
+          allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages,
+            PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks]
+        };
+        const guideDefinitions = [
+          {
+            name: "一般メンバー用コマンド",
+            description: [
+              "**/report** `member` `reason` [`evidence`] — 迷惑行為などを管理スタッフへ通報します。",
+              "**/ping** — Botの応答状態を確認します。",
+              "ルール同意・お問い合わせは各案内チャンネルのボタンから利用できます。",
+              "※通報は審査依頼です。AIや通報だけでBANされることはありません。"
+            ].join("\n"),
+            overwrites: [
+              { id: guild.roles.everyone.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
+              botGuideOverwrite
+            ]
+          },
+          {
+            name: "管理補佐用コマンド",
+            description: [
+              "**/review** — AI確認待ちの審査を確認します。",
+              "**/warn** `member` `reason` `type` — 確認済みの違反を警告記録に追加します。",
+              "**/warnings** `member` — 対象メンバーの警告履歴を確認します。",
+              "**/ban-request** `member` `reason` — BAN審査を申請します。管理補佐の投票後、管理者が最終判断します。",
+              "**/ping** — Botの応答状態を確認します。",
+              "※管理補佐だけではBANできません。採用・解雇やBot設定の変更もできません。"
+            ].join("\n"),
+            overwrites: [
+              { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
+              { id: assistantRole.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
+              ...adminRoles.map(role => ({ id: role.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] })),
+              botGuideOverwrite
+            ]
+          },
+          {
+            name: "管理者用コマンド",
+            description: [
+              "**/setup** — サーバー構成ウィザードを開きます。",
+              "**/hire** `member` — 管理補佐を採用します。",
+              "**/fire** `member` — 管理補佐を解雇します。",
+              "**/ai-monitor** `enabled` — AIテキスト監視を有効・無効にします。",
+              "**/role-review** — 既存ロール構成を分析し、追加案を表示します。",
+              "**BAN最終審査ボタン** — 管理補佐の審査後、最終承認または却下を行います。",
+              "**/ping** — Botの応答状態を確認します。",
+              "管理者は一般メンバー用・管理補佐用の一覧も閲覧できます。"
+            ].join("\n"),
+            overwrites: [
+              { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
+              { id: assistantRole.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages] },
+              ...adminRoles.map(role => ({ id: role.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] })),
+              botGuideOverwrite
+            ]
+          }
+        ];
+        const guideChannels = [];
+        for (const definition of guideDefinitions) {
+          const channel = await ensureChannel(guild, definition.name, ChannelType.GuildText, guideCategory, definition.overwrites);
+          await channel.permissionOverwrites.set(definition.overwrites);
+          guideChannels.push(channel);
+          await channel.send({
+            embeds: [new EmbedBuilder().setColor(0x5865f2).setTitle(definition.name)
+              .setDescription(definition.description)
+              .setFooter({ text: "閲覧専用｜自分の役職と自分より下位の一覧を確認できます。" })],
+            allowedMentions: { parse: [] }
+          });
+        }
+        created.push(...guideChannels);
+
         const shortsParent = guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && c.name === CHANNELS.info.category)
           ?? await ensureCategory(guild, "📺 CREATOR");
         const shortsChannel = await ensureChannel(guild, "ショート管理", ChannelType.GuildText, shortsParent, [
@@ -238,7 +324,7 @@ export function createSetupWizard({ db, audit, saveResource }) {
         const log = created.find(c => c.name.startsWith("管理ログ")) ?? null;
         const settings = {
           guild_id: guild.id, guild_name: guild.name, configured_by: interaction.user.id,
-          staff_role_ids: [roles.staff?.id, roles.moderator?.id].filter(Boolean),
+          staff_role_ids: [...new Set([roles.staff?.id, roles.moderator?.id, assistantRole.id, ...(priorSettings?.staff_role_ids ?? [])].filter(Boolean))],
           log_channel_id: log?.id ?? null, review_channel_id: review?.id ?? null,
           onboarding_enabled: Boolean(rulesChannel), pending_role_id: pendingRole.id,
           member_role_id: memberRole.id, rules_channel_id: rulesChannel?.id ?? null,
