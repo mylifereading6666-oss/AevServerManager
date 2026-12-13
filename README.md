@@ -22,7 +22,15 @@ Aev0rnJP Discord server management bot.
 - `/ban-request member:@user reason:...`: staff can submit a manual ban review; it never bans immediately.
 
 ## Interactive server setup
-- `/setup` opens a multi-step Discord menu; no external dashboard is required.\n- Choose a server type (game community, friends, creator/fan, study/work, or custom).\n- Select channel categories, add custom text channels, choose roles, and enter game-specific role names.\n- Configure new-member visibility and AI moderation, then review a preview and explicitly confirm.\n- Staff-only and report channels are created with private visibility. Existing channels and roles are not deleted. Existing unsafe same-name channels are not reused for private areas.\n- Administrator roles are not created automatically; the server owner retains control of administrator assignment and role hierarchy.\n\n## Member onboarding and tickets
+- `/setup` opens a multi-step Discord menu; no external dashboard is required.\n- Choose a server type (game community, friends, creator/fan, study/work, or custom).\n- Select channel categories, add custom text channels, choose roles, and enter game-specific role names.\n- Configure new-member visibility and AI moderation, then review a preview and explicitly confirm.\n- Staff-only and report channels are created with private visibility. Existing channels and roles are not deleted. Existing unsafe same-name channels are not reused for private areas.\n- Administrator roles are not created automatically; the server owner retains control of administrator assignment and role hierarchy.\n\n## Role-based command guide channels
+- Setup creates a read-only `📚 コマンド一覧` category with three channels: `一般メンバー用コマンド`, `管理補佐用コマンド`, and `管理者用コマンド`.
+- General members can view only the general command list.
+- Active helpers can view the general and helper command lists.
+- Administrators can view all three lists. Discord Administrator permissions bypass channel visibility denies as expected; configured administrator role IDs are also granted view access.
+- The guide channels are read-only for normal roles. Re-running `/setup` refreshes the bot's guide post without duplicating it and does not delete unrelated messages.
+- The assistant role is created with no Discord permission flags; actual helper membership is still controlled by administrator-only `/hire` and `/fire`.
+
+## Member onboarding and tickets
 - New members receive the `仮参加` role and can access the rules channel only.
 - They must read the rules and press the agreement button; the bot then swaps `仮参加` for `メンバー`.
 - The pending-role channel restrictions are role-specific and do not hide channels from existing members.
