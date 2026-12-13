@@ -17,7 +17,8 @@ Aev0rnJP Discord server management bot.
 - `/warn`: manually record a staff-confirmed violation
 - `/warnings`: inspect strike history\n- `/role-review`: analyze the current server roles and present a proposal; only missing standard roles are created after administrator approval.
 - `/hire member:@user`: administrator-only assistant hiring.
-- `/fire member:@user`: administrator-only assistant dismissal. Existing role permissions and hierarchy are not modified.
+- `/fire member:@user`: administrator-only assistant dismissal.
+- `/ban-request member:@user reason:...`: create a ban review; it never bans immediately. Existing role permissions and hierarchy are not modified.
 
 ## Interactive server setup
 - `/setup` opens a multi-step Discord menu; no external dashboard is required.\n- Choose a server type (game community, friends, creator/fan, study/work, or custom).\n- Select channel categories, add custom text channels, choose roles, and enter game-specific role names.\n- Configure new-member visibility and AI moderation, then review a preview and explicitly confirm.\n- Staff-only and report channels are created with private visibility. Existing channels and roles are not deleted. Existing unsafe same-name channels are not reused for private areas.\n- Administrator roles are not created automatically; the server owner retains control of administrator assignment and role hierarchy.\n\n## Member onboarding and tickets
@@ -34,7 +35,7 @@ Aev0rnJP Discord server management bot.
 - Helpers cannot hire/fire, change bot settings, manage the bot, or affect the server owner/Discord administrators.
 - A ban request requires one administrator approval and two distinct currently active helpers. Any rejection blocks the request. The bot checks eligibility again before execution.
 - AI moderation only creates a review item. A staff member confirms a violation; when the configured strike threshold is reached, the bot creates a ban request instead of banning immediately.
-- Manual `/warn` follows the same approval-gated ban flow. No code path should execute a ban without the approval quorum.
+- Manual `/warn` and `/ban-request` follow the same approval-gated ban flow. No code path should execute a ban without the approval quorum.
 
 ## YouTube Shorts notifications
 - Setup creates `ショート管理`, visible to members but read-only for them; administrators and the bot can post.
