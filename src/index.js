@@ -5,6 +5,7 @@ import {
 } from "discord.js";
 import { createClient } from "@supabase/supabase-js";
 import { createSetupWizard } from "./setup-wizard.js";
+import { createCommunityFeatures } from "./community-features.js";
 
 for (const key of ["DISCORD_TOKEN", "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]) {
   if (!process.env[key]) throw new Error(`Missing environment variable: ${key}`);
@@ -38,6 +39,7 @@ async function saveResource(guildId, resourceType, resourceKey, discordId) {
   if (error) throw error;
 }
 const setupWizard = createSetupWizard({ db, audit, saveResource });
+const communityFeatures = createCommunityFeatures({ db, audit });
 function memberHasAnyRole(member, roleIds = []) {
   const roles = member?.roles;
   if (Array.isArray(roles)) return roles.some(id => roleIds.includes(id));
@@ -189,6 +191,7 @@ async function resolveReview(interaction, reviewId, decision, settings) {
 }
 
 client.once("ready", () => console.log(`Online: ${client.user.tag}`));
+client.on("guildMemberAdd", member => communityFeatures.onMemberJoin(member).catch(error => console.error("Onboarding failed:", error)));
 
 client.on("guildCreate", async guild => {
   const { error } = await db.from("aev_discord_guild_settings").upsert(
@@ -255,7 +258,7 @@ client.on("interactionCreate", async interaction => {
     }
 
     if (!interaction.isChatInputCommand() || !interaction.guild) return;
-    if (interaction.commandName === "ping") {
+    if (interaction.commandName === "role-review") {\n      await communityFeatures.showRoleReview(interaction);\n      return;\n    }\n    if (interaction.commandName === "ping") {
       await interaction.reply({ content: `Pong! WebSocket ${client.ws.ping}ms`, flags: MessageFlags.Ephemeral });
       return;
     }
