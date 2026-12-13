@@ -237,7 +237,8 @@ export function createSetupWizard({ db, audit, saveResource }) {
         await saveResource(guild.id, "role", "pending", pendingRole.id);
         for (const channel of created) await saveResource(guild.id, "channel", channel.name, channel.id);
         await communityFeatures.setupOnboarding(guild, settings);
-        await communityFeatures.publishTicketPanel(guild, settings);\n        await audit(guild.id, interaction.user.id, "setup_completed_custom", null, {
+        await communityFeatures.publishTicketPanel(guild, settings);
+        await audit(guild.id, interaction.user.id, "setup_completed_custom", null, {
           template: state.template, channels: state.channels, roles: state.roles, extraChannels: state.extraChannels,
           ai_moderation_enabled: settings.ai_moderation_enabled
         });
