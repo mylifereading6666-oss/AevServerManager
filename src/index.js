@@ -174,14 +174,15 @@ async function resolveReview(interaction, reviewId, decision, settings) {
     banRequestId = await governance.createBanRequest(
       interaction.guild, review.user_id, review.username,
       `AI検知後にスタッフが違反確定：警告${data.strike_count}回目`,
-      "ai_review", data.strike_count, interaction.user.id
+      "ai_review", data.strike_count, interaction.user.id,
+      { message_content: review.message_content, channel_id: review.channel_id, message_id: review.message_id }
     );
   }
   await audit(interaction.guildId, interaction.user.id, banRequestId ? "ban_approval_requested" : "ai_review_approved",
     review.user_id, { review_id: reviewId, strike_count: data.strike_count, ban_request_id: banRequestId });
   await interaction.update({
     content: banRequestId
-      ? `スタッフ確認済み：警告${data.strike_count}回目。BANは管理者1人＋管理補佐2人の審査に回しました。`
+      ? `スタッフ確認済み：警告${data.strike_count}回目。管理補佐の審査後、管理者の最終承認に回しました。`
       : `スタッフ確認済み：警告を記録しました（${data.strike_count}/${settings.warning_limit}）。`,
     embeds: [], components: []
   });
@@ -346,7 +347,7 @@ client.on("interactionCreate", async interaction => {
         interaction.guild, user.id, user.tag, reason, "manual_request", 0, interaction.user.id
       );
       await interaction.reply({
-        content: `BAN審査を作成しました（${requestId}）。管理者1人＋現役の管理補佐2人の承認が必要です。`,
+        content: `BAN審査を作成しました（${requestId}）。管理補佐の審査後、管理者の最終承認が必要です。`,
         flags: MessageFlags.Ephemeral
       });
       return;
@@ -395,7 +396,7 @@ client.on("interactionCreate", async interaction => {
         .setDescription(`対象: <@${user.id}>\n回数: ${count}/${settings.warning_limit}\n理由: ${reason}`).setTimestamp()] });
       await interaction.reply({
         content: banRequestId
-          ? `警告${count}回目のため、管理者1人＋管理補佐2人のBAN審査に回しました。`
+          ? `警告${count}回目のため、管理補佐の審査後に管理者の最終判断へ回しました。`
           : `警告を記録しました（${count}/${settings.warning_limit}）。`,
         flags: MessageFlags.Ephemeral
       });
