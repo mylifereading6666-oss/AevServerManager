@@ -40,6 +40,15 @@ export function createGovernance({ db, audit, client }) {
       await interaction.reply({ content: "Botのロールより上に管理補佐ロールがあります。Botロールを上げてから再実行してください。", flags: MessageFlags.Ephemeral }); return;
     }
     await member.roles.add(role, "管理者による手伝い係採用");
+    // 管理補佐には非公開のスタッフ領域だけを見せる。Discordの管理権限自体は付与しない。
+    for (const channel of interaction.guild.channels.cache.values()) {
+      const everyoneOverwrite = channel.permissionOverwrites?.cache?.get(interaction.guild.roles.everyone.id);
+      if (everyoneOverwrite?.deny?.has(PermissionFlagsBits.ViewChannel)) {
+        await channel.permissionOverwrites.edit(role, {
+          ViewChannel: true, SendMessages: true, ReadMessageHistory: true
+        }).catch(error => console.warn("Could not grant assistant channel access", channel.id, error.message));
+      }
+    }
     const { error } = await db.from("aev_discord_assistants").upsert({
       guild_id: interaction.guildId, user_id: target.id, username: target.tag,
       role_id: role.id, status: "active", hired_by: interaction.user.id,
@@ -142,7 +151,12 @@ export function createGovernance({ db, audit, client }) {
       .select("voter_type,decision").eq("request_id", requestId);
     if (countError) throw countError;
     const adminYes = (votes ?? []).filter(v => v.voter_type === "admin" && v.decision === "approve").length;
-    const assistantYes = (votes ?? []).filter(v => v.voter_type === "assistant" && v.decision === "approve").length;
+    const assistantVoterIds = (votes ?? []).filter(v => v.voter_type === "assistant" && v.decision === "approve").map(v => v.voter_id);
+    const { data: activeAssistants, error: activeError } = await db.from("aev_discord_assistants")
+      .select("user_id").eq("guild_id", interaction.guildId).eq("status", "active").in("user_id", assistantVoterIds.length ? assistantVoterIds : ["__none__"]);
+    if (activeError) throw activeError;
+    const activeIds = new Set((activeAssistants ?? []).map(x => x.user_id));
+    const assistantYes = assistantVoterIds.filter(id => activeIds.has(id)).length;
     if (adminYes < 1 || assistantYes < 2) {
       await interaction.update({ content: `承認を記録しました。管理者 ${adminYes}/1・管理補佐 ${assistantYes}/2。必要数に達するまでBANされません。`, embeds: [], components: [] });
       return;
