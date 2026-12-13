@@ -98,13 +98,27 @@ async function ensureRole(guild, definition) {
   return role;
 }
 async function ensureCategory(guild, name, overwrites = []) {
-  return guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && c.name === name) ??
-    guild.channels.create({ name, type: ChannelType.GuildCategory, permissionOverwrites: overwrites, reason: "AevServerManager setup" });
+  const privateExpected = overwrites.some(x => x.id === guild.roles.everyone.id &&
+    (x.deny ?? []).includes(PermissionFlagsBits.ViewChannel));
+  const safe = guild.channels.cache.find(c => c.type === ChannelType.GuildCategory && c.name === name &&
+    (!privateExpected || c.permissionOverwrites.cache.get(guild.roles.everyone.id)?.deny.has(PermissionFlagsBits.ViewChannel)));
+  if (safe) return safe;
+  let candidate = name, suffix = 1;
+  while (guild.channels.cache.some(c => c.name === candidate)) candidate = `${name}-管理${suffix++}`;
+  return guild.channels.create({ name: candidate, type: ChannelType.GuildCategory,
+    permissionOverwrites: overwrites, reason: "AevServerManager setup" });
 }
 async function ensureChannel(guild, name, type, parent, overwrites) {
-  const existing = guild.channels.cache.find(c => c.name === name && c.type === type && c.parentId === parent.id);
-  if (existing) return existing;
-  return guild.channels.create({ name, type, parent: parent.id, permissionOverwrites: overwrites, reason: "AevServerManager setup" });
+  const everyoneId = guild.roles.everyone.id;
+  const privateExpected = overwrites.some(x => x.id === everyoneId &&
+    (x.deny ?? []).includes(PermissionFlagsBits.ViewChannel));
+  const safe = guild.channels.cache.find(c => c.name === name && c.type === type && c.parentId === parent.id &&
+    (!privateExpected || c.permissionOverwrites.cache.get(everyoneId)?.deny.has(PermissionFlagsBits.ViewChannel)));
+  if (safe) return safe;
+  let candidate = name, suffix = 1;
+  while (guild.channels.cache.some(c => c.name === candidate)) candidate = `${name}-管理${suffix++}`;
+  return guild.channels.create({ name: candidate, type, parent: parent.id, permissionOverwrites: overwrites,
+    reason: "AevServerManager setup" });
 }
 
 export function createSetupWizard({ db, audit, saveResource }) {
@@ -180,7 +194,8 @@ export function createSetupWizard({ db, audit, saveResource }) {
           if (!definition) continue;
           const parent = await ensureCategory(guild, definition.category, channelKey === "staff" ? staffOverwrites : []);
           for (const name of definition.text ?? []) {
-            const channel = await ensureChannel(guild, name, ChannelType.GuildText, parent, channelKey === "staff" ? staffOverwrites : []);
+            const privateChannel = channelKey === "staff" || name === "通報";
+            const channel = await ensureChannel(guild, name, ChannelType.GuildText, parent, privateChannel ? staffOverwrites : []);
             created.push(channel);
           }
           for (const name of definition.voice ?? []) {
@@ -200,8 +215,8 @@ export function createSetupWizard({ db, audit, saveResource }) {
             if (parent) await parent.permissionOverwrites.edit(guild.roles.everyone, { ViewChannel: false });
           }
         }
-        const review = created.find(c => c.name === "AI確認待ち") ?? null;
-        const log = created.find(c => c.name === "管理ログ") ?? null;
+        const review = created.find(c => c.name.startsWith("AI確認待ち")) ?? null;
+        const log = created.find(c => c.name.startsWith("管理ログ")) ?? null;
         const settings = {
           guild_id: guild.id, guild_name: guild.name, configured_by: interaction.user.id,
           staff_role_ids: [roles.staff?.id, roles.moderator?.id].filter(Boolean),
