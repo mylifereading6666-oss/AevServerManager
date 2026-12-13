@@ -29,8 +29,11 @@ export function createGovernance({ db, audit, client }) {
       await interaction.reply({ content: "既に管理者権限を持つユーザーは手伝い係として登録できません。", flags: MessageFlags.Ephemeral }); return;
     }
     const { data: guildSettings, error: settingsError } = await db.from("aev_discord_guild_settings")
-      .select("admin_role_ids").eq("guild_id", interaction.guildId).maybeSingle();
+      .select("admin_role_ids,staff_role_ids,setup_completed").eq("guild_id", interaction.guildId).maybeSingle();
     if (settingsError) throw settingsError;
+    if (!guildSettings?.setup_completed) {
+      await interaction.reply({ content: "先に管理者が /setup を完了してください。", flags: MessageFlags.Ephemeral }); return;
+    }
     if (member.roles.cache.some(role => (guildSettings?.admin_role_ids ?? []).includes(role.id))) {
       await interaction.reply({ content: "Bot内で管理者として登録されているユーザーは、管理補佐には採用できません。", flags: MessageFlags.Ephemeral }); return;
     }
@@ -44,7 +47,7 @@ export function createGovernance({ db, audit, client }) {
       await interaction.reply({ content: "対象ユーザーは既に強い管理権限を持っています。安全のため管理補佐には採用できません。", flags: MessageFlags.Ephemeral }); return;
     }
     let role = interaction.guild.roles.cache.find(r => r.name === "管理補佐");
-    if (role && dangerous.some(permission => role.permissions.has(permission))) {
+    if (role && (role.permissions.bitfield !== 0n || dangerous.some(permission => role.permissions.has(permission)))) {
       await interaction.reply({ content: "既存の「管理補佐」ロールに強い権限が付いています。管理者が権限を確認・整理してから再実行してください。", flags: MessageFlags.Ephemeral }); return;
     }
     if (!role) {
