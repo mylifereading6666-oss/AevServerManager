@@ -242,7 +242,8 @@ export function createSetupWizard({ db, audit, saveResource }) {
           log_channel_id: log?.id ?? null, review_channel_id: review?.id ?? null,
           onboarding_enabled: Boolean(rulesChannel), pending_role_id: pendingRole.id,
           member_role_id: memberRole.id, rules_channel_id: rulesChannel?.id ?? null,
-          ticket_panel_channel_id: ticketPanel?.id ?? null,\n          shorts_channel_id: shortsChannel.id,
+          ticket_panel_channel_id: ticketPanel?.id ?? null,
+          shorts_channel_id: shortsChannel.id,
           shorts_enabled_at: new Date().toISOString(),
           ai_moderation_enabled: Boolean(state.ai && process.env.OPENAI_API_KEY),
           setup_completed: true
