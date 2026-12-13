@@ -10,14 +10,14 @@ Aev0rnJP Discord server management bot.
 
 ## Commands
 - `/ping`: connection check
-- `/setup`: create management roles and private channels without deleting existing resources
+- `/setup`: opens an interactive, ephemeral setup wizard for server template, categories/channels, roles, member access, and AI moderation. Review the preview before creating resources. Existing resources are not deleted or permission-modified; unsafe same-name private resources are left untouched and safe alternatives are created.
 - `/ai-monitor enabled:true|false`: enable/disable AI text monitoring (server admin only)
 - `/review`: show the next pending AI review (staff only)
 - Review buttons: staff can confirm a violation or dismiss it
 - `/warn`: manually record a staff-confirmed violation
 - `/warnings`: inspect strike history
 
-## AI moderation safety
+## Interactive server setup\n- `/setup` opens a multi-step Discord menu; no external dashboard is required.\n- Choose a server type (game community, friends, creator/fan, study/work, or custom).\n- Select channel categories, add custom text channels, choose roles, and enter game-specific role names.\n- Configure new-member visibility and AI moderation, then review a preview and explicitly confirm.\n- Staff-only and report channels are created with private visibility. Existing channels and roles are not deleted or permission-overwritten. Existing unsafe same-name channels are not reused for private areas.\n- Administrator roles are not created automatically; the server owner retains control of administrator assignment and role hierarchy.\n\n## AI moderation safety
 - Requires the Discord Message Content intent and `OPENAI_API_KEY`.
 - AI flags are suggestions, not verdicts. Messages are sent to a private staff review queue.
 - No AI-only warning, deletion, mute, kick, or ban is performed.
