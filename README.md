@@ -49,7 +49,7 @@ Aev0rnJP Discord server management bot.
 - AI flags are suggestions, not verdicts. Messages are sent to a private staff review queue.
 - No AI-only warning, deletion, mute, kick, or ban is performed.
 - A staff member must explicitly confirm a review before a strike is recorded.
-- The fourth confirmed strike triggers the configured automatic ban and a server-scoped blacklist entry, if enabled.
+- The configured strike threshold creates a ban approval request; the bot bans only after one administrator and two currently active assistants approve.
 - Server owners and Discord administrators are excluded from moderation.
 - Message text submitted for moderation is sent to the configured OpenAI API endpoint. Server owners should disclose this monitoring and data handling to members and enable it only after setting appropriate server rules and notice.
 - Review content is stored in the Supabase review queue. Configure retention/deletion procedures appropriate to your server.
