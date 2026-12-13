@@ -1,38 +1,39 @@
 # AevServerManager
 
-Aev0rnJP の Discord サーバー管理 Bot です。
+Aev0rnJP Discord server management bot.
 
-## 構成
-- GitHub: Bot本体のソースコード
-- Supabase: AevOmikujiプロジェクト内のDiscord専用テーブル
-- Runtime: Node.js 20.11+
-- Discord API: discord.js 14
+## Stack
+- Node.js 20.11+
+- discord.js 14
+- Supabase (AevOmikuji project, isolated `aev_discord_*` tables)
+- OpenAI Moderation API for text triage
 
-## 初期実装
-- `/ping`: Botの応答確認
-- `/setup`: 管理用ロール・カテゴリ・管理ログ/通報チャンネルを作成（重複作成を抑止）
-- `/warn`: スタッフが確認した違反を記録。4回目で自動BANし、サーバー別ブラックリストに登録
-- `/warnings`: メンバーの警告履歴を確認
-- サーバーごとの設定・警告履歴・BAN記録の永続化
+## Commands
+- `/ping`: connection check
+- `/setup`: create management roles and private channels without deleting existing resources
+- `/ai-monitor enabled:true|false`: enable/disable AI text monitoring (server admin only)
+- `/review`: show the next pending AI review (staff only)
+- Review buttons: staff can confirm a violation or dismiss it
+- `/warn`: manually record a staff-confirmed violation
+- `/warnings`: inspect strike history
 
-## 安全仕様
-- 管理者権限を持つメンバーとサーバー所有者は警告・自動BANの対象外です。
-- 警告回数とブラックリストはサーバー単位・メンバー単位です。
-- 4回目のBANは、スタッフが `/warn` で違反を確認・記録した場合に実行します。
-- AIによる自動文脈判定、音声認識、AIプロバイダー連携はまだ未実装です。誤判定による自動処罰を避けるため、検証後に追加します。
-- `/setup` は既存チャンネルやロールを削除しません。
-- Botの最高ロールより上位のロールやメンバーにはDiscordの権限階層上、操作できません。
+## AI moderation safety
+- Requires the Discord Message Content intent and `OPENAI_API_KEY`.
+- AI flags are suggestions, not verdicts. Messages are sent to a private staff review queue.
+- No AI-only warning, deletion, mute, kick, or ban is performed.
+- A staff member must explicitly confirm a review before a strike is recorded.
+- The fourth confirmed strike triggers the configured automatic ban and a server-scoped blacklist entry, if enabled.
+- Server owners and Discord administrators are excluded from moderation.
+- Message text submitted for moderation is sent to the configured OpenAI API endpoint. Server owners should disclose this monitoring and data handling to members and enable it only after setting appropriate server rules and notice.
+- Review content is stored in the Supabase review queue. Configure retention/deletion procedures appropriate to your server.
 
-## 環境変数
-`.env.example` を参照してください。Discord Bot Token と Supabase service role key は秘密情報です。GitHubへコミットせず、実行環境のSecretsに設定してください。
+## Secrets
+Set `DISCORD_TOKEN`, `DISCORD_CLIENT_ID`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `OPENAI_API_KEY` in the hosting provider's secret/environment settings. Never commit real values.
 
-## 起動
+## Run
 ```bash
 npm install
 npm run register
 npm start
 ```
-常時稼働にはNode.jsプロセスを継続実行できるホスティング環境が別途必要です。
-
-## Supabase
-AevOmikujiのSupabaseにDiscord専用テーブルを追加します。全テーブルでRLSを有効化し、anon/authenticatedからのアクセスを拒否します。BotサーバーだけがSecretsに保管したservice role keyでアクセスします。
+The process must run continuously on a Node.js host. GitHub alone does not keep the bot online.
