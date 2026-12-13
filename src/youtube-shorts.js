@@ -38,7 +38,7 @@ export function createYoutubeShorts({ db, client, audit }) {
       });
       const items = (feed.items ?? []).slice().reverse();
       const { data: guilds, error } = await db.from("aev_discord_guild_settings")
-        .select("guild_id,shorts_channel_id,youtube_channel_id,setup_completed")
+        .select("guild_id,shorts_channel_id,youtube_channel_id,setup_completed,shorts_enabled_at")
         .not("shorts_channel_id", "is", null).eq("setup_completed", true);
       if (error) throw error;
       for (const item of items) {
